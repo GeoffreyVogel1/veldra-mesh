@@ -24,6 +24,7 @@ mod serveur;
 mod service;
 mod state;
 mod system;
+mod torrent_file;
 mod trailer;
 mod tray;
 mod tray_status;
@@ -157,6 +158,7 @@ fn main() {
             proxy::torrents_health,
             proxy::torrent_add,
             proxy::torrent_action,
+            torrent_file::torrent_file,
             media::torrent_files,
             media::torrent_detail,
             media::compat_status,
