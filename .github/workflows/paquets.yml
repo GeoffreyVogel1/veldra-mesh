@@ -95,6 +95,8 @@ jobs:
             cp target/release/veldra.exe target/release/veldrad.exe p2p/
             ./target/release/veldrad.exe build-id > p2p/build-id.txt
             (cd p2p && 7z a -tzip "../sortie/veldra-mesh-${VERSION}-maj-windows-x86_64.zip" . >/dev/null)
+            # Mises à jour par GitHub : binaires nus et leur manifeste.
+            node outils/github/manifeste-maj.mjs ${{ matrix.platform }} sortie target/release/veldrad.exe target/release/veldra.exe target/release/veldrad.exe
           else
             cp $B/deb/*.deb "sortie/veldra-mesh_${VERSION}_amd64.deb"
             cp $B/rpm/*.rpm "sortie/veldra-mesh-${VERSION}.x86_64.rpm"
@@ -106,6 +108,8 @@ jobs:
             cp outils/linux/installer.sh outils/linux/desinstaller.sh "$D/"
             ./target/release/veldrad build-id > "$D/build-id.txt"
             tar -czf "sortie/$D.tar.gz" "$D"
+            # Mises à jour par GitHub : binaires nus et leur manifeste.
+            node outils/github/manifeste-maj.mjs ${{ matrix.platform }} sortie target/release/veldrad target/release/veldra target/release/veldrad
           fi
           ls -l sortie
 
@@ -154,4 +158,4 @@ jobs:
             - **AppImage** : rendez le fichier exécutable (`chmod +x`) puis lancez-le.
 
             Les paquets .deb, .rpm et AppImage se mettent à jour en téléchargeant la nouvelle version ici.
-            Le fichier `veldra-mesh-…-maj-windows-x86_64.zip` sert aux mises à jour de pair à pair : inutile de le télécharger.
+            Les fichiers `veldra-mesh-…-maj-windows-x86_64.zip` et `maj-…` servent aux mises à jour automatiques (pair à pair ou GitHub) : inutile de les télécharger.

@@ -163,6 +163,7 @@ export const api = {
     calendarDelete: (id) => call('calendar_delete', { id }),
     updateStatus: () => call('maj_status'),
     updateCheck: () => call('maj_check'),
+    updateSetSource: (source) => call('maj_set_source', { source }),
     updateSetCreator: (key) => call('maj_set_creator', { key }),
     updateForgetCreator: () => call('maj_forget_creator'),
     updatePublish: () => call('maj_publish'),

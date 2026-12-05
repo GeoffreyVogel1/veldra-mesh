@@ -87,7 +87,7 @@ function tick() {
 
 const maj = {
     build: 1764868800, commit: '3614893a1b2c', platform: 'linux-x86_64', enabled: true, creator: false,
-    self_update: true, state: 'a_jour', message: '', checked_at: 0,
+    self_update: true, state: 'a_jour', message: '', checked_at: 0, source: 'pair', github: null,
     latest: { build: 1764868800, commit: '3614893a1b2c', published_at: 1764868800, notes: 'TMDB : une fiche refaite est de nouveau complétée' },
 };
 
@@ -303,6 +303,11 @@ const commands = {
     maj_notes_get: () => ({ notes: 'Catalogue : mode Vitrine' }),
     maj_notes_set: ({ notes }) => ({ notes }),
     maj_check: () => maj,
+    maj_set_source: ({ source }) => Object.assign(maj, {
+        source,
+        state: source === 'aucune' ? 'desactivees' : 'a_jour',
+        github: source === 'github' ? { build: 1764868800, commit: '3614893a1b2c', published_at: 1764868800, notes: '' } : null,
+    }),
     maj_set_creator: () => Object.assign(maj, { creator: true, state: 'publiee', message: 'Version 3614893 publiée.' }),
     maj_forget_creator: () => Object.assign(maj, { creator: false }),
     maj_publish: () => maj,

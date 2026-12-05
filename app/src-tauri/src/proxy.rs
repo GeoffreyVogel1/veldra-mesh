@@ -271,6 +271,17 @@ pub async fn maj_check() -> CommandResult<Value> {
     service("POST", "/v1/maj/verifier".into(), None).await
 }
 
+/// Réglages › Mises à jour : « pair », « github » ou « aucune ».
+#[tauri::command]
+pub async fn maj_set_source(source: String) -> CommandResult<Value> {
+    service(
+        "PUT",
+        "/v1/maj/source".into(),
+        Some(json!({ "source": source })),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn maj_set_creator(key: String) -> CommandResult<Value> {
     service(

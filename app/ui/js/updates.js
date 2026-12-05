@@ -1,5 +1,6 @@
 /**
- * Mises à jour : état de la version, recherche, et partie « Créateur »
+ * Mises à jour : source choisie (pair à pair, GitHub ou désactivées), état
+ * de la version, recherche, et partie « Créateur »
  * (la clé du créateur rend ce PC capable de signer et diffuser les versions).
  * Un bandeau propose de redémarrer quand le service a déjà été mis à jour.
  */
@@ -64,20 +65,45 @@ export function initUpdates() {
     }
 
     function render(s) {
-        const latest = s.latest;
+        const source = s.source ?? 'pair';
+        const latest = source === 'github' ? s.github : s.latest;
         box.replaceChildren(
+            sourcePart(source),
             el('dl', { class: 'kv' },
                 el('dt', { text: t('maj.current') }), el('dd', { text: versionLabel(s.build, s.commit) }),
-                el('dt', { text: t('maj.latest') }), el('dd', { text: latest ? versionLabel(latest.build, latest.commit) : '—' }),
+                el('dt', { text: t(source === 'github' ? 'maj.latestGithub' : 'maj.latest') }), el('dd', { text: latest ? versionLabel(latest.build, latest.commit) : '—' }),
                 latest?.notes ? el('dt', { text: t('maj.notes') }) : null,
                 latest?.notes ? el('dd', { class: 'maj__latest-notes', text: latest.notes }) : null,
                 el('dt', { text: t('maj.state') }), el('dd', { text: stateText(s) })),
-            el('div', { class: 'row' }, button(t('maj.check'), async () => {
+            source === 'aucune' ? null : el('div', { class: 'row' }, button(t('maj.check'), async () => {
                 await api.updateCheck();
-                toast(t('maj.checking'));
+                toast(t(source === 'github' ? 'maj.checkingGithub' : 'maj.checking'));
                 setTimeout(refresh, 15_000);
             })),
             creatorPart(s));
+    }
+
+    /** Choix de la source : pair à pair (par défaut), GitHub ou désactivées. */
+    function sourcePart(current) {
+        const choices = ['pair', 'github', 'aucune'].map((value) => {
+            const input = el('input', { type: 'radio', name: 'maj-source', value });
+            input.checked = value === current;
+            input.addEventListener('change', async () => {
+                try {
+                    render(await api.updateSetSource(value));
+                    if (value !== 'aucune') setTimeout(refresh, 15_000);
+                } catch (err) {
+                    toast(errorMessage(err), 'error');
+                    refresh();
+                }
+            });
+            return el('label', {}, input, el('span', { text: t(`maj.src.${value}`) }));
+        });
+        return el('div', { class: 'maj__source' },
+            el('div', { class: 'setting' },
+                el('span', { class: 'setting__label', text: t('maj.source') }),
+                el('div', { class: 'segmented setting__control', role: 'radiogroup', 'aria-label': t('maj.source') }, ...choices)),
+            el('p', { class: 'section__text', text: t(`maj.srcHelp.${current}`) }));
     }
 
     function creatorPart(s) {
@@ -148,6 +174,7 @@ function versionLabel(build, commit) {
 }
 
 function stateText(s) {
+    if (s.source === 'aucune') return t('maj.disabled');
     if (!s.enabled) return t('maj.off');
     if (s.state === 'erreur') return `${t('maj.error')} ${s.message}`;
     if (s.state === 'telechargement' || s.state === 'installee' || s.state === 'publiee') return s.message;

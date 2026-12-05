@@ -26,6 +26,9 @@ export function follow(link) {
     } else if (link.startsWith('app:')) {
         location.hash = 'accueil';
         document.dispatchEvent(new CustomEvent('desktop:open', { detail: link.slice(4) }));
+    } else if (link.startsWith('reglages:')) {
+        location.hash = 'reglages';
+        document.dispatchEvent(new CustomEvent('settings:page', { detail: link.slice(9) }));
     } else if (link.startsWith('#')) {
         location.hash = link.slice(1);
     }

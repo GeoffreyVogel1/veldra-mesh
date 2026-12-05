@@ -455,6 +455,21 @@ fn route(request: &mut Request, s: &Services) -> Reply {
             crate::update::check_now(&s.rt, s.updater.clone(), s.peers.clone());
             to_json(s.updater.status())
         }
+        (Method::Put, ["v1", "maj", "source"]) => {
+            #[derive(Deserialize)]
+            struct Chosen {
+                source: String,
+            }
+            let chosen: Chosen = body(request)?;
+            let source = crate::update::source::Source::parse(&chosen.source)
+                .ok_or((400, "source inconnue".to_string()))?;
+            s.updater.set_source(source).map_err(internal)?;
+            // Nouvelle source : on la consulte tout de suite.
+            if source != crate::update::source::Source::Aucune {
+                crate::update::check_now(&s.rt, s.updater.clone(), s.peers.clone());
+            }
+            to_json(s.updater.status())
+        }
         (Method::Put, ["v1", "maj", "createur"]) => {
             #[derive(Deserialize)]
             struct Key {

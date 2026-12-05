@@ -8,13 +8,20 @@
 //!   sa plateforme en vérifiant chaque empreinte, les installe puis redémarre.
 //! - Sur le PC du créateur (sa clé est dans le trousseau), le service publie
 //!   lui-même chaque nouvelle version qu'il exécute.
+//! - L'utilisateur peut aussi choisir les Releases GitHub (voir `github`), ou
+//!   couper les mises à jour (voir `source`). Si GitHub reste injoignable, le
+//!   choix repasse au pair à pair et une notification le dit sur l'Accueil.
 
 mod apply;
+pub mod github;
 pub mod notes;
 pub mod public;
 mod publish;
+pub mod source;
 mod store;
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,6 +30,7 @@ use veldra_core::keychain::Keychain;
 use veldra_core::release::{self, Release};
 
 use crate::peers::PeerList;
+use source::Source;
 use store::Store;
 
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(120);
@@ -30,6 +38,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 const MAX_RELEASE_BYTES: usize = 256 * 1024;
 /// Code de sortie qui demande au démarrage automatique de relancer le service.
 const RESTART_CODE: i32 = 75;
+/// Échecs de suite (GitHub injoignable) avant de repasser au pair à pair.
+const GITHUB_FAILURES_BEFORE_OFF: u32 = 3;
 
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
@@ -47,6 +57,10 @@ pub struct Status {
     pub state: &'static str,
     pub message: String,
     pub checked_at: u64,
+    /// Source choisie : « pair », « github » ou « aucune ».
+    pub source: &'static str,
+    /// Dernière version trouvée sur GitHub.
+    pub github: Option<Latest>,
 }
 
 #[derive(Clone, Serialize)]
@@ -61,6 +75,9 @@ pub struct Updater {
     store: Store,
     status: Mutex<Status>,
     busy: Mutex<()>,
+    source_file: PathBuf,
+    source: Mutex<Source>,
+    github_failures: AtomicU32,
 }
 
 impl Updater {
@@ -75,6 +92,8 @@ impl Updater {
 
     /// Sans trousseau ni nettoyage du dossier d'installation (tests).
     pub fn in_dir(dir: std::path::PathBuf) -> Arc<Self> {
+        let source_file = source::file(&dir);
+        let chosen = source::load(&source_file);
         let store = Store::new(dir);
         let dir = apply::install_dir();
         let status = Status {
@@ -83,14 +102,61 @@ impl Updater {
             platform: release::platform(),
             enabled: release::creator_key().is_some(),
             self_update: dir.is_some(),
-            state: "a_jour",
+            state: if chosen == Source::Aucune {
+                "desactivees"
+            } else {
+                "a_jour"
+            },
+            source: chosen.as_str(),
             ..Status::default()
         };
         Arc::new(Self {
             store,
             status: Mutex::new(status),
             busy: Mutex::new(()),
+            source_file,
+            source: Mutex::new(chosen),
+            github_failures: AtomicU32::new(0),
         })
+    }
+
+    pub fn source(&self) -> Source {
+        self.source.lock().map(|s| *s).unwrap_or_default()
+    }
+
+    /// Réglages › Mises à jour : d'où viennent les nouvelles versions.
+    pub fn set_source(&self, chosen: Source) -> Result<(), String> {
+        source::save(&self.source_file, chosen).map_err(|e| e.to_string())?;
+        if let Ok(mut s) = self.source.lock() {
+            *s = chosen;
+        }
+        self.github_failures.store(0, Ordering::Relaxed);
+        if let Ok(mut s) = self.status.lock() {
+            s.source = chosen.as_str();
+            if chosen != Source::Github {
+                s.github = None;
+            }
+            s.state = if chosen == Source::Aucune {
+                "desactivees"
+            } else {
+                "a_jour"
+            };
+            s.message.clear();
+        }
+        Ok(())
+    }
+
+    /// GitHub reste injoignable : retour au pair à pair, et on prévient
+    /// l'utilisateur sur l'Accueil.
+    fn github_off(&self, reason: &str) {
+        if self.source() != Source::Github {
+            return;
+        }
+        if let Err(e) = self.set_source(Source::Pair) {
+            eprintln!("mise à jour : retour au pair à pair impossible : {e}");
+        }
+        eprintln!("mise à jour : GitHub désactivé ({reason}), retour au pair à pair");
+        crate::home::notify::push("maj_github_off", &[], Some("reglages:s-maj"));
     }
 
     pub fn status(&self) -> Status {
@@ -189,8 +255,154 @@ impl Updater {
         Ok(true)
     }
 
-    /// Demande la dernière version aux pairs ; l'installe si elle est plus récente.
+    /// Cherche une nouvelle version à la source choisie et l'installe.
     async fn check(&self, peers: &PeerList) {
+        match self.source() {
+            Source::Pair => self.check_peers(peers).await,
+            Source::Github => self.check_github().await,
+            Source::Aucune => {
+                self.set("desactivees", "");
+                if let Some(s) = self.status.lock().ok().as_mut() {
+                    s.checked_at = crate::import::text::now();
+                }
+            }
+        }
+    }
+
+    /// Demande la dernière Release à GitHub ; l'installe si elle est plus récente.
+    async fn check_github(&self) {
+        let client = match github::client() {
+            Ok(c) => c,
+            Err(e) => return self.set("erreur", e),
+        };
+        let platform = release::platform();
+        let found = github::latest(&client, &platform).await;
+        if let Some(s) = self.status.lock().ok().as_mut() {
+            s.checked_at = crate::import::text::now();
+        }
+        let found = match found {
+            Ok(found) => {
+                self.github_failures.store(0, Ordering::Relaxed);
+                found
+            }
+            Err(github::Failure::RepoGone) => return self.github_off("dépôt introuvable"),
+            Err(github::Failure::Unreachable(e)) => {
+                let n = self.github_failures.fetch_add(1, Ordering::Relaxed) + 1;
+                if n >= GITHUB_FAILURES_BEFORE_OFF {
+                    return self.github_off(&e);
+                }
+                return self.set(
+                    "erreur",
+                    format!("GitHub injoignable ({n}/{GITHUB_FAILURES_BEFORE_OFF}) : {e}"),
+                );
+            }
+            Err(github::Failure::Other(e)) => return self.set("erreur", e),
+        };
+        let Some(found) = found else {
+            // Le dépôt répond, mais rien encore pour ce système.
+            if let Ok(mut s) = self.status.lock() {
+                s.github = None;
+                s.state = "a_jour";
+            }
+            return;
+        };
+        let m = &found.manifest;
+        if let Ok(mut s) = self.status.lock() {
+            s.github = Some(Latest {
+                build: m.build,
+                commit: if m.commit.is_empty() {
+                    found.tag.clone()
+                } else {
+                    m.commit.clone()
+                },
+                published_at: found.published_at,
+                notes: m.notes.clone(),
+            });
+            if s.state == "erreur" {
+                s.state = "a_jour";
+                s.message.clear();
+            }
+        }
+        if m.build <= release::current_build() {
+            return;
+        }
+        if let Err(e) = self.install_github(&client, &found).await {
+            self.set("erreur", e);
+        }
+    }
+
+    async fn install_github(
+        &self,
+        client: &reqwest::Client,
+        found: &github::Found,
+    ) -> Result<(), String> {
+        let package = found.manifest.package(&release::platform());
+        let Some((dir, package)) = self.target(package) else {
+            return Ok(());
+        };
+        let label = &found.tag;
+        self.set(
+            "telechargement",
+            format!("Téléchargement de la version {label} depuis GitHub…"),
+        );
+        for f in &package.files {
+            if self.store.file(&f.sha256).is_some() {
+                continue;
+            }
+            let asset = found
+                .manifest
+                .files
+                .iter()
+                .find(|m| m.name == f.name)
+                .and_then(|m| found.assets.get(&m.asset))
+                .ok_or_else(|| format!("{} absent de la Release GitHub", f.name))?;
+            let bytes = github::download(client, asset, f.size)
+                .await
+                .map_err(|e| format!("{} : {e}", f.name))?;
+            self.store
+                .receive(&f.sha256, f.size, bytes.as_slice())
+                .map_err(|e| format!("{} : {e}", f.name))?;
+        }
+        self.apply(&package, &dir, label)
+    }
+
+    /// Dossier où installer et fichiers à remplacer, ou `None` quand ce PC
+    /// ne s'installe pas tout seul.
+    fn target(
+        &self,
+        mut package: veldra_core::release::Package,
+    ) -> Option<(PathBuf, veldra_core::release::Package)> {
+        let status = self.status();
+        if status.creator || !status.self_update {
+            return None;
+        }
+        let dir = apply::install_dir()?;
+        // Un relais n'a que le service : pas de fenêtre à installer.
+        if crate::relais::active() {
+            package.files.retain(|f| f.name.starts_with("veldrad"));
+        }
+        Some((dir, package))
+    }
+
+    fn apply(
+        &self,
+        package: &veldra_core::release::Package,
+        dir: &std::path::Path,
+        label: &str,
+    ) -> Result<(), String> {
+        apply::install(&self.store, package, dir)
+            .map_err(|e| format!("installation impossible : {e}"))?;
+        self.set(
+            "installee",
+            format!("Version {label} installée, redémarrage…"),
+        );
+        eprintln!("mise à jour : version {label} installée, redémarrage");
+        restart_soon(dir);
+        Ok(())
+    }
+
+    /// Demande la dernière version aux pairs ; l'installe si elle est plus récente.
+    async fn check_peers(&self, peers: &PeerList) {
         let list: Vec<_> = peers.read().map(|p| p.clone()).unwrap_or_default();
         let client = match crate::vpn::client()
             .timeout(Duration::from_secs(20))
@@ -247,20 +459,12 @@ impl Updater {
         r: &Release,
         holders: &[std::net::SocketAddrV4],
     ) -> Result<(), String> {
-        let status = self.status();
-        if status.creator || !status.self_update {
-            return Ok(());
-        }
-        let Some(dir) = apply::install_dir() else {
-            return Ok(());
-        };
-        let Some(mut package) = r.package(&release::platform()).cloned() else {
+        let Some(package) = r.package(&release::platform()).cloned() else {
             return Ok(()); // Pas encore de version pour ce système.
         };
-        // Un relais n'a que le service : pas de fenêtre à installer.
-        if crate::relais::active() {
-            package.files.retain(|f| f.name.starts_with("veldrad"));
-        }
+        let Some((dir, package)) = self.target(package) else {
+            return Ok(());
+        };
         self.set(
             "telechargement",
             format!("Téléchargement de la version {}…", r.body.commit),
@@ -290,19 +494,7 @@ impl Updater {
                 ));
             }
         }
-        let store = &self.store;
-        apply::install(store, &package, &dir)
-            .map_err(|e| format!("installation impossible : {e}"))?;
-        self.set(
-            "installee",
-            format!("Version {} installée, redémarrage…", r.body.commit),
-        );
-        eprintln!(
-            "mise à jour : version {} installée, redémarrage",
-            r.body.commit
-        );
-        restart_soon(&dir);
-        Ok(())
+        self.apply(&package, &dir, &r.body.commit)
     }
 }
 

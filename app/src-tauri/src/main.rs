@@ -162,6 +162,7 @@ fn main() {
             system::pick_file,
             proxy::maj_status,
             proxy::maj_check,
+            proxy::maj_set_source,
             proxy::maj_set_creator,
             proxy::maj_forget_creator,
             proxy::maj_publish,
