@@ -1,0 +1,19 @@
+Veldra Mesh — version portable
+==============================
+
+Rien à installer : lancez « veldra.exe » (Windows) ou « ./veldra » (Linux).
+
+- Tout reste dans ce dossier : vos données vont dans le sous-dossier
+  « donnees », créé au premier lancement. Copiez le dossier entier pour
+  emporter Veldra Mesh (clé USB, autre PC).
+- Veldra Mesh ne s'inscrit pas au démarrage de l'ordinateur ; vous pouvez
+  l'activer dans Réglages.
+- Les mises à jour s'installent dans ce dossier, comme pour la version
+  installée.
+- Les mots de passe mémorisés et les clés d'API restent dans le coffre de
+  l'ordinateur (Gestionnaire d'identification sous Windows) : sur un autre
+  PC, reconnectez-vous et saisissez-les à nouveau.
+- Windows : WebView2 est nécessaire (déjà présent sur Windows 10 et 11).
+
+Pour revenir aux dossiers habituels du système, supprimez le fichier
+« portable » à côté de veldra.exe.

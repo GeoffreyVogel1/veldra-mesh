@@ -11,6 +11,7 @@
     "windows": [
       {
         "title": "Veldra Mesh",
+        "create": false,
         "width": 1280,
         "height": 800,
         "minWidth": 900,

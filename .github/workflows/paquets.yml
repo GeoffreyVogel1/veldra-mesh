@@ -1,6 +1,7 @@
 # Paquets d'installation de Veldra Mesh, publiés dans les Releases GitHub.
 # - Windows : installateur .exe (pour l'utilisateur, sans droits admin),
-#   en trois versions : 64 bits (x64), 32 bits (x86) et ARM64 (Snapdragon…).
+#   en trois versions : 64 bits (x64), 32 bits (x86) et ARM64 (Snapdragon…),
+#   plus une version portable (zip, sans installation) pour chacune.
 # - Linux : .deb (Debian, Ubuntu, Mint…), .rpm (Fedora, openSUSE…), AppImage
 #   (toutes distributions) et archive .tar.gz avec un installateur pour
 #   l'utilisateur (seule forme Linux qui se met à jour toute seule).
@@ -130,12 +131,22 @@ jobs:
             mkdir -p p2p
             cp $R/veldra.exe $R/veldrad.exe p2p/
             ./$R/veldrad.exe build-id > p2p/build-id.txt
-            ZIP="veldra-mesh-${VERSION}-maj-${{ matrix.platform }}.zip"
-            if command -v 7z >/dev/null; then
-              (cd p2p && 7z a -tzip "../sortie/$ZIP" . >/dev/null)
-            else
-              pwsh -NoProfile -Command "Compress-Archive -Path p2p/* -DestinationPath sortie/$ZIP"
-            fi
+            zipper() { # dossier archive.zip
+              if command -v 7z >/dev/null; then
+                (cd "$1" && 7z a -tzip "../sortie/$2" . >/dev/null)
+              else
+                pwsh -NoProfile -Command "Compress-Archive -Path $1/* -DestinationPath sortie/$2"
+              fi
+            }
+            zipper p2p "veldra-mesh-${VERSION}-maj-${{ matrix.platform }}.zip"
+            # Version portable : les deux exe et le fichier « portable », qui
+            # range les données dans « donnees » à côté (crates/veldra-core/src/paths.rs).
+            P="Veldra-Mesh-${VERSION}-${{ matrix.installer }}"
+            P="${P/-installateur/-portable}"
+            mkdir -p portable
+            cp $R/veldra.exe $R/veldrad.exe portable/
+            cp outils/portable/portable outils/portable/LISEZMOI.txt portable/
+            zipper portable "$P.zip"
             # Mises à jour par GitHub : binaires nus et leur manifeste.
             node outils/github/manifeste-maj.mjs ${{ matrix.platform }} sortie $R/veldrad.exe $R/veldra.exe $R/veldrad.exe
           else
@@ -149,6 +160,12 @@ jobs:
             cp outils/linux/installer.sh outils/linux/desinstaller.sh "$D/"
             ./target/release/veldrad build-id > "$D/build-id.txt"
             tar -czf "sortie/$D.tar.gz" "$D"
+            # Version portable Linux : sans installation, données à côté.
+            PD="veldra-mesh-${VERSION}-linux-x86_64-portable"
+            mkdir -p "$PD"
+            cp target/release/veldra target/release/veldrad app/src-tauri/icons/128x128.png "$PD/"
+            cp outils/portable/portable outils/portable/LISEZMOI.txt "$PD/"
+            tar -czf "sortie/$PD.tar.gz" "$PD"
             # Mises à jour par GitHub : binaires nus et leur manifeste.
             node outils/github/manifeste-maj.mjs ${{ matrix.platform }} sortie target/release/veldrad target/release/veldra target/release/veldrad
           fi
@@ -194,6 +211,8 @@ jobs:
             - Windows 32 bits : `Veldra-Mesh-…-Windows-32bits-installateur.exe`
             - PC à processeur ARM (Snapdragon, Surface Pro X…) : `Veldra-Mesh-…-Windows-ARM64-installateur.exe`
 
+            **Windows portable** (sans installation, sur une clé USB par exemple) : décompressez `Veldra-Mesh-…-Windows-portable.zip` (ou `-32bits-portable`, `-ARM64-portable`) et lancez `veldra.exe`. Vos données restent dans le dossier `donnees` à côté.
+
             En cas de doute : Paramètres › Système › Informations système › « Type du système ». L'installateur vérifie aussi le PC et indique la bonne version.
 
             **Linux**, au choix :
@@ -201,6 +220,7 @@ jobs:
             - **Debian, Ubuntu, Mint, Pop!_OS** : `sudo apt install ./veldra-mesh_…_amd64.deb`
             - **Fedora, openSUSE, RHEL** : `sudo dnf install ./veldra-mesh-….x86_64.rpm`
             - **AppImage** : rendez le fichier exécutable (`chmod +x`) puis lancez-le.
+            - **Portable** : décompressez `veldra-mesh-…-linux-x86_64-portable.tar.gz` et lancez `./veldra` ; les données restent dans le dossier `donnees` à côté.
 
             Les paquets .deb, .rpm et AppImage se mettent à jour en téléchargeant la nouvelle version ici.
             Les fichiers `veldra-mesh-…-maj-windows-….zip` et `maj-…` servent aux mises à jour automatiques (pair à pair ou GitHub) : inutile de les télécharger.
