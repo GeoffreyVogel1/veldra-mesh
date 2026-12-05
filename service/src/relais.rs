@@ -1,0 +1,239 @@
+//! Côté serveur du relais (Réglages › Serveur de l'application).
+//!
+//! Un relais est ce même service, lancé sans fenêtre sur un serveur
+//! Debian/Ubuntu avec `VELDRA_RELAIS=1` : il garde les fiches du réseau et
+//! les ressert (serveur de fiches, DHT) quand les PC sont éteints. Il n'a
+//! aucune interface web : l'application le pilote par SSH, à travers le
+//! script `veldra-relais`, qui appelle ces sous-commandes :
+//!
+//!   veldrad relais-etat <mode> <actif>  état complet en JSON
+//!   veldrad relais-config               réglages (JSON) lus sur l'entrée
+//!   veldrad relais-ports                ports à ouvrir (fiches, torrents, DHT)
+
+use std::io::Read;
+
+use serde::{Deserialize, Serialize};
+use veldra_core::network::NetworkSettings;
+use veldra_core::settings::{cache_ceiling_mb, Settings};
+use veldra_core::sources::CustomSource;
+use veldra_core::{local_api, paths, release};
+
+use crate::torrent::disk;
+
+/// Vrai quand ce service tourne comme relais sur un serveur.
+pub fn active() -> bool {
+    std::env::var_os("VELDRA_RELAIS").is_some()
+}
+
+/// Les réglages d'un relais que l'application peut changer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RelayConfig {
+    /// Place gardée pour les fiches du réseau, en Mo.
+    pub cache_limit_mb: u32,
+    /// Ko/s, 0 = illimité.
+    pub upload_limit_kib: u32,
+    /// Garder et relayer aussi les fiches de contenu X.
+    pub keep_adult: bool,
+    pub archive_org: bool,
+    pub peers: bool,
+    /// « jour », « semaine » ou « mois ».
+    pub refresh: String,
+    /// Collections Archive.org et flux RSS (pas de dossier : rien à partager ici).
+    pub custom: Vec<CustomSource>,
+    pub upnp: bool,
+    pub fiche_port: u16,
+    pub torrent_port: u16,
+    pub dht_port: u16,
+}
+
+impl RelayConfig {
+    pub fn from_settings(s: &Settings) -> Self {
+        Self {
+            cache_limit_mb: s.cache_limit_mb,
+            upload_limit_kib: s.upload_limit_kib,
+            keep_adult: !s.hide_adult,
+            archive_org: s.sources.archive_org,
+            peers: s.sources.peers,
+            refresh: s.sources.refresh.clone(),
+            custom: s
+                .sources
+                .custom
+                .iter()
+                .filter(|c| c.kind != "dossier")
+                .cloned()
+                .collect(),
+            upnp: s.network.upnp,
+            fiche_port: s.network.fiche_port,
+            torrent_port: s.network.torrent_port,
+            dht_port: s.network.dht_port,
+        }
+    }
+
+    /// Applique ces réglages ; le reste du fichier ne bouge pas. Les
+    /// valeurs hors limites sont corrigées comme pour l'application.
+    pub fn apply_to(&self, mut s: Settings) -> Settings {
+        s.cache_limit_mb = self.cache_limit_mb;
+        s.upload_limit_kib = self.upload_limit_kib;
+        s.hide_adult = !self.keep_adult;
+        s.sources.archive_org = self.archive_org;
+        s.sources.peers = self.peers;
+        s.sources.refresh = self.refresh.clone();
+        s.sources.custom = self
+            .custom
+            .iter()
+            .filter(|c| matches!(c.kind.as_str(), "archive" | "rss"))
+            .cloned()
+            .collect();
+        s.network = NetworkSettings {
+            upnp: self.upnp,
+            fiche_port: self.fiche_port,
+            torrent_port: self.torrent_port,
+            dht_port: self.dht_port,
+            vpn_interface: String::new(),
+        };
+        s.start_with_pc = true;
+        s.sanitized()
+    }
+}
+
+#[derive(Serialize)]
+struct State {
+    mode: String,
+    /// État systemd du service : « active », « inactive », « failed »…
+    service: String,
+    build: u64,
+    commit: &'static str,
+    platform: String,
+    /// Réponse de l'API du service (absente s'il est arrêté).
+    status: Option<local_api::NetStatus>,
+    config: RelayConfig,
+    fiches: u64,
+    fiches_pairs: u64,
+    data_bytes: u64,
+    disk_free: Option<u64>,
+    disk_total: Option<u64>,
+    /// Plus grande place possible pour les fiches sur ce disque, en Mo.
+    cache_ceiling_mb: u32,
+}
+
+pub fn command(name: &str) -> std::io::Result<()> {
+    match name {
+        "relais-etat" => {
+            let mut args = std::env::args().skip(2);
+            let mode = args.next().unwrap_or_else(|| "inconnu".into());
+            let service = args.next().unwrap_or_else(|| "inconnu".into());
+            println!("{}", serde_json::to_string(&state(mode, service))?);
+            Ok(())
+        }
+        "relais-config" => {
+            let mut raw = Vec::new();
+            std::io::stdin().take(1024 * 1024).read_to_end(&mut raw)?;
+            let config: RelayConfig = serde_json::from_slice(&raw)
+                .map_err(|e| std::io::Error::other(format!("réglages illisibles : {e}")))?;
+            let settings = config.apply_to(Settings::load());
+            settings.save()?;
+            print_ports(&settings);
+            Ok(())
+        }
+        "relais-ports" => {
+            print_ports(&Settings::load());
+            Ok(())
+        }
+        _ => Err(std::io::Error::other("commande de relais inconnue")),
+    }
+}
+
+fn print_ports(s: &Settings) {
+    let n = &s.network;
+    println!("{} {} {}", n.fiche_port, n.torrent_port, n.dht_port);
+}
+
+fn state(mode: String, service: String) -> State {
+    let settings = Settings::load();
+    let data = paths::data_dir();
+    let (fiches, fiches_pairs) = count_fiches(&data.join("catalogue.sqlite3"));
+    let data_bytes = disk::dir_size(&data);
+    let disk_free = disk::available(&data);
+    let disk_total = disk::total(&data);
+    let fiche_bytes = std::fs::metadata(data.join("catalogue.sqlite3")).map_or(0, |m| m.len());
+    State {
+        mode,
+        service,
+        build: release::current_build(),
+        commit: release::COMMIT,
+        platform: release::platform(),
+        status: local_api::fetch_status().ok(),
+        config: RelayConfig::from_settings(&settings),
+        fiches,
+        fiches_pairs,
+        data_bytes,
+        disk_free,
+        disk_total,
+        cache_ceiling_mb: cache_ceiling_mb(
+            disk_free.unwrap_or(0),
+            disk_total.unwrap_or(0),
+            fiche_bytes,
+        ),
+    }
+}
+
+/// Nombre de fiches (et de fiches reçues des autres), en lecture seule.
+fn count_fiches(path: &std::path::Path) -> (u64, u64) {
+    use rusqlite::{Connection, OpenFlags};
+    let Ok(db) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return (0, 0);
+    };
+    db.query_row(
+        "SELECT count(*), COALESCE(sum(origin = 'pair'), 0) FROM fiches",
+        [],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+    )
+    .map(|(a, b)| (a.unsigned_abs(), b.unsigned_abs()))
+    .unwrap_or((0, 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_round_trip_keeps_other_settings() {
+        let mut base = Settings::default();
+        base.appearance.theme = "clair".into();
+        let mut config = RelayConfig::from_settings(&base);
+        config.cache_limit_mb = 8192;
+        config.keep_adult = true;
+        config.fiche_port = 50_000;
+        config.custom.push(CustomSource {
+            id: "src1".into(),
+            kind: "dossier".into(),
+            name: "x".into(),
+            value: "/tmp".into(),
+            category: "film".into(),
+            enabled: true,
+            shared: false,
+            pseudo: String::new(),
+            adult: false,
+        });
+        let next = config.apply_to(base);
+        assert_eq!(next.appearance.theme, "clair");
+        assert_eq!(next.cache_limit_mb, 8192);
+        assert!(!next.hide_adult);
+        assert_eq!(next.network.fiche_port, 50_000);
+        assert!(
+            next.sources.custom.is_empty(),
+            "pas de dossier sur un relais"
+        );
+    }
+
+    #[test]
+    fn bad_ports_fall_back() {
+        let mut config = RelayConfig::from_settings(&Settings::default());
+        config.fiche_port = 80;
+        let next = config.apply_to(Settings::default());
+        assert_eq!(
+            next.network.fiche_port,
+            veldra_core::network::DEFAULT_FICHE_PORT
+        );
+    }
+}

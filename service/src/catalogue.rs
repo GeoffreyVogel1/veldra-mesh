@@ -1,0 +1,1358 @@
+//! Catalogue local : les fiches reçues ou publiées, rangées dans SQLite avec
+//! un index plein texte (FTS5) pour une recherche instantanée hors ligne.
+//!
+//! Seules des fiches dont la signature est valide y entrent.
+
+use std::path::Path;
+
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use veldra_core::fiche::{Category, Fiche};
+use veldra_core::genres::{genres_of, is_known, rules as genre_rules};
+use veldra_core::identity::fingerprint_of;
+
+mod by_work;
+mod complements;
+mod enrich;
+mod filters;
+mod fts;
+pub mod hashes;
+pub use by_work::WorkFiche;
+mod meta;
+mod moves;
+mod readers;
+mod stats;
+mod suggest;
+mod variant;
+mod works;
+pub use enrich::Todo;
+pub use meta::TRIED_PREFIX as META_TRIED_PREFIX;
+pub use readers::Readers;
+pub use works::is_valid as is_valid_work;
+
+pub const PAGE_MAX: u32 = 96;
+
+pub struct Catalogue {
+    db: Connection,
+    /// Compteurs déjà calculés, valables tant que la base n'a pas changé.
+    counts: std::cell::RefCell<CountCache>,
+}
+
+/// Résultats de comptage par requête, avec le nombre de modifications de
+/// la base au moment du calcul : une seule écriture les rend tous caducs.
+#[derive(Default)]
+struct CountCache {
+    changes: u64,
+    entries: std::collections::HashMap<String, Vec<(String, u32)>>,
+}
+
+/// Requête de recherche envoyée par le client.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SearchQuery {
+    pub category: Option<String>,
+    /// Sous-catégorie (voir `veldra_core::genres`), avec une catégorie.
+    pub genre: Option<String>,
+    pub query: String,
+    pub year_min: Option<u16>,
+    pub year_max: Option<u16>,
+    /// « recent », « titre », « annee », « taille ».
+    pub sort: String,
+    pub offset: u32,
+    pub limit: u32,
+    /// Fixé par le service d'après les réglages, jamais par le client.
+    #[serde(skip)]
+    pub hide_adult: bool,
+    /// Tous les torrents d'une œuvre TMDB (« tv:1403 »).
+    pub work: Option<String>,
+    /// Filtres avancés du panneau « Filtres ».
+    #[serde(flatten)]
+    pub advanced: filters::Advanced,
+}
+
+/// Ce que la grille affiche d'une fiche.
+#[derive(Debug, Serialize)]
+pub struct FicheSummary {
+    pub id: String,
+    pub category: String,
+    pub title: String,
+    pub year: Option<u16>,
+    pub subtitle: Option<String>,
+    pub size_bytes: u64,
+    pub publisher_name: String,
+    pub publisher_fingerprint: String,
+    pub has_image: bool,
+    /// « archive », « pair », « moi » ou l'identifiant d'une source perso.
+    pub origin: String,
+    /// Séries : saison, épisode ou intégrale, d'après le nom du torrent.
+    pub episode: Option<Episode>,
+    /// Ce qui distingue cette version d'une autre (« 1080p · MULTI »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// Genres de la fiche (pour les rangées du mode Vitrine).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Episode {
+    pub season: Option<u16>,
+    pub episode: Option<u16>,
+    /// Saison entière (pas de numéro d'épisode) ou intégrale.
+    pub complete: bool,
+}
+
+/// Clé de tri d'un nom de torrent : saison, puis 0 pour la saison complète
+/// et le numéro d'épisode ensuite. Sans saison connue : en fin de liste.
+fn episode_sort_key(name: &str) -> i64 {
+    let r = crate::release_name::parse(name);
+    let season = r.season.map_or(i64::from(u16::MAX), i64::from);
+    let episode = r.episode.map_or(0, |e| i64::from(e) + 1);
+    season * 100_000 + episode
+}
+
+fn register_episode_key(db: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    fts::register(db)?;
+    hashes::register(db)?;
+    db.create_scalar_function(
+        "episode_key",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(episode_sort_key(&ctx.get::<String>(0).unwrap_or_default())),
+    )
+}
+
+impl Episode {
+    pub fn from_name(name: &str) -> Option<Self> {
+        let r = crate::release_name::parse(name);
+        if !r.series {
+            return None;
+        }
+        Some(Self {
+            season: r.season,
+            episode: r.episode,
+            complete: r.episode.is_none(),
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchResult {
+    pub total: u32,
+    pub counts: Vec<(String, u32)>,
+    /// Genres de la catégorie choisie, avec leur nombre de fiches.
+    pub genres: Vec<(String, u32)>,
+    pub items: Vec<FicheSummary>,
+    /// Rien trouvé : le titre le plus proche de la recherche (« M3GAN 2.0 »
+    /// pour « Megane 2.0 »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FicheDetail {
+    pub id: String,
+    pub origin: String,
+    pub publisher_fingerprint: String,
+    pub detail_keys: Vec<&'static str>,
+    /// Œuvre TMDB (« tv:1403 »), pour voir tous ses torrents.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
+    #[serde(flatten)]
+    pub fiche: Fiche,
+}
+
+impl Catalogue {
+    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    /// Connexion en lecture seule à la même base, pour l'interface : en mode
+    /// WAL, elle lit pendant que l'import et les sources d'infos écrivent,
+    /// sans attendre le verrou du catalogue.
+    pub fn open_reader(path: &Path) -> rusqlite::Result<Self> {
+        use rusqlite::OpenFlags;
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        register_episode_key(&db)?;
+        db.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -32000;
+             PRAGMA mmap_size = 268435456;",
+        )?;
+        Ok(Self {
+            db,
+            counts: Default::default(),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> rusqlite::Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(db: Connection) -> rusqlite::Result<Self> {
+        register_episode_key(&db)?;
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS fiches (
+                 id TEXT PRIMARY KEY,
+                 category TEXT NOT NULL,
+                 title TEXT NOT NULL,
+                 year INTEGER,
+                 subtitle TEXT,
+                 size_bytes INTEGER NOT NULL,
+                 publisher TEXT NOT NULL,
+                 publisher_name TEXT NOT NULL,
+                 published_at INTEGER NOT NULL,
+                 has_image INTEGER NOT NULL,
+                 demo INTEGER NOT NULL DEFAULT 0,
+                 json TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS fiches_category ON fiches(category, published_at);
+             CREATE VIRTUAL TABLE IF NOT EXISTS fiches_fts USING fts5(
+                 id UNINDEXED, title, body,
+                 tokenize = 'unicode61 remove_diacritics 2'
+             );",
+        )?;
+        // Colonnes ajoutées après la première version : erreur ignorée si présentes.
+        let _ = db.execute("ALTER TABLE fiches ADD COLUMN source TEXT", []);
+        let _ = db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS fiches_source ON fiches(source)",
+            [],
+        );
+        let _ = db.execute(
+            "ALTER TABLE fiches ADD COLUMN adult INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = db.execute(
+            "ALTER TABLE fiches ADD COLUMN origin TEXT NOT NULL DEFAULT 'pair'",
+            [],
+        );
+        // Date de dernière ouverture de la fiche, gardée sur ce PC seulement,
+        // pour oublier d'abord les fiches de pairs jamais consultées.
+        let _ = db.execute(
+            "ALTER TABLE fiches ADD COLUMN last_opened INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        // Version 2 : chaque fiche a une origine. Les fiches d'avant n'en
+        // avaient pas (elles venaient des anciens imports) : on les retire,
+        // les sources actives les réimportent.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS fiche_genres (id TEXT NOT NULL, genre TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS fiche_genres_genre ON fiche_genres(genre, id);
+             CREATE INDEX IF NOT EXISTS fiche_genres_id ON fiche_genres(id);",
+        )?;
+        // Ce que lisent les filtres avancés, à part : relire la fiche entière
+        // (image comprise, 80 Ko en moyenne) rendait chaque filtre très lent.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS fiche_search (
+                 id TEXT PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 has_desc INTEGER NOT NULL,
+                 licence TEXT NOT NULL
+             ) WITHOUT ROWID;
+             CREATE TRIGGER IF NOT EXISTS fiche_search_delete AFTER DELETE ON fiches
+             BEGIN DELETE FROM fiche_search WHERE id = old.id; END;",
+        )?;
+        // Tris et filtres courants ; réglages de lecture pour un gros catalogue.
+        db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS fiches_published ON fiches(published_at);
+             CREATE INDEX IF NOT EXISTS fiches_year ON fiches(year);
+             CREATE INDEX IF NOT EXISTS fiches_size ON fiches(size_bytes);
+             CREATE INDEX IF NOT EXISTS fiches_title ON fiches(title COLLATE NOCASE);
+             CREATE INDEX IF NOT EXISTS fiches_origin ON fiches(origin, source);
+             PRAGMA synchronous = NORMAL;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -32000;
+             PRAGMA mmap_size = 268435456;
+             PRAGMA optimize = 0x10002;",
+        )?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 2 {
+            db.execute_batch(
+                "DELETE FROM fiches_fts WHERE id IN (SELECT id FROM fiches WHERE origin = 'pair');
+                 DELETE FROM fiches WHERE origin = 'pair';
+                 PRAGMA user_version = 2;",
+            )?;
+        }
+        let catalogue = Self {
+            db,
+            counts: Default::default(),
+        };
+        catalogue.init_complements()?;
+        catalogue.init_works()?;
+        catalogue.init_hashes()?;
+        catalogue.init_moves()?;
+        if version < 3 {
+            catalogue.index_all_genres()?;
+            catalogue.db.execute_batch("PRAGMA user_version = 3;")?;
+        }
+        if version < 4 {
+            // Premières fiches de dossier de .torrent (pairs dans le résumé,
+            // qui bloquait celui de TMDB) : elles seront relues.
+            catalogue.db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS enrich_tried (source TEXT PRIMARY KEY, at INTEGER NOT NULL);
+                 DELETE FROM enrich_tried WHERE source LIKE '%:dossier:%';",
+            )?;
+            catalogue.remove_where_like_source("%:dossier:%")?;
+            catalogue.db.execute_batch("PRAGMA user_version = 4;")?;
+        }
+        if version < 5 {
+            // Rapprochement TMDB plus souple : les anciennes absences de
+            // résultat méritent une nouvelle tentative.
+            catalogue.db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS enrich_tried (source TEXT PRIMARY KEY, at INTEGER NOT NULL);
+                 DELETE FROM enrich_tried;
+                 PRAGMA user_version = 5;",
+            )?;
+        }
+        if version < 6 {
+            // Les fiches de dossier de .torrent sont désormais publiées, signées
+            // par la clé de partage : les anciennes copies locales (clé
+            // d'import) feraient doublon. Les dossiers actifs les relisent.
+            catalogue
+                .db
+                .execute_batch("DELETE FROM enrich_tried WHERE source LIKE '%:dossier:%';")?;
+            catalogue.remove_where("source LIKE '%:dossier:%' AND origin != ?1", "moi")?;
+            catalogue.db.execute_batch("PRAGMA user_version = 6;")?;
+        }
+        if version < 7 {
+            // Des fiches refaites gardaient l'essai TMDB de leur version
+            // précédente et n'étaient plus jamais complétées.
+            catalogue.db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS enrich_tried (source TEXT PRIMARY KEY, at INTEGER NOT NULL);
+                 DELETE FROM enrich_tried;
+                 PRAGMA user_version = 7;",
+            )?;
+        }
+        if version < 8 {
+            // Nouveau genre « XXX » pour les films et séries.
+            catalogue.index_all_genres()?;
+            catalogue.db.execute_batch("PRAGMA user_version = 8;")?;
+        }
+        if version < 9 {
+            catalogue.db.execute_batch(
+                "INSERT OR REPLACE INTO fiche_search (id, name, has_desc, licence)
+                 SELECT id,
+                        lower(coalesce(json_extract(json, '$.details.torrent'), title)),
+                        coalesce(json_extract(json, '$.description'), '') != '',
+                        lower(coalesce(json_extract(json, '$.licence'), '') || ' ' ||
+                              coalesce((SELECT group_concat(value, ' ')
+                                        FROM json_each(json, '$.tags')), ''))
+                 FROM fiches;
+                 PRAGMA user_version = 9;",
+            )?;
+        }
+        if version < 10 {
+            catalogue.index_plain_titles()?;
+            catalogue.db.execute_batch("PRAGMA user_version = 10;")?;
+        }
+        if version < 11 {
+            // Œuvre TMDB de chaque fiche : « Voir tous les torrents de la série ».
+            catalogue.index_all_works()?;
+            catalogue.db.execute_batch("PRAGMA user_version = 11;")?;
+        }
+        if version < 12 {
+            // Index plein texte retrouvé par numéro de ligne (voir `fts`).
+            fts::renumber(&catalogue.db)?;
+            catalogue.db.execute_batch("PRAGMA user_version = 12;")?;
+        }
+        if version < 13 {
+            // Onglet Scan : les compteurs se lisent dans cet index, sans
+            // parcourir les fiches (images comprises).
+            catalogue.db.execute_batch(
+                "CREATE INDEX IF NOT EXISTS fiches_stats ON fiches(category, has_image, source, id);
+                 PRAGMA user_version = 13;",
+            )?;
+        }
+        if version < 14 {
+            // Empreinte de chaque fiche : fiche d'un téléchargement, doublons,
+            // suivi des séries, sans relire tous les liens magnet.
+            catalogue.index_all_hashes()?;
+            catalogue.db.execute_batch("PRAGMA user_version = 14;")?;
+        }
+        if version < 15 {
+            // Le genre « XXX » (étiquettes, genres TMDB) compte aussi comme
+            // contenu X : masqué avec le reste.
+            catalogue.db.execute_batch(
+                "UPDATE fiches SET adult = 1
+                 WHERE adult = 0 AND id IN (SELECT id FROM fiche_genres WHERE genre = 'xxx');
+                 PRAGMA user_version = 15;",
+            )?;
+        }
+        Ok(catalogue)
+    }
+
+    /// Ajoute ou remplace une fiche. Refuse toute fiche mal signée.
+    ///
+    /// `origin` dit d'où vient la fiche sur ce PC (voir `Origin`) ; il n'est
+    /// jamais transmis aux pairs.
+    pub fn insert(&self, fiche: &Fiche, origin: &str) -> Result<(), String> {
+        fiche.verify().map_err(|e| e.to_string())?;
+        let b = &fiche.body;
+        let id = fiche.id();
+        let json = serde_json::to_string(fiche).map_err(|e| e.to_string())?;
+        let body_text = [
+            // « M3GAN » se trouve aussi en tapant « megan ».
+            suggest::plain(&b.title),
+            b.description.clone(),
+            b.tags.join(" "),
+            b.details.values().cloned().collect::<Vec<_>>().join(" "),
+            b.publisher_name.clone(),
+        ]
+        .join(" ");
+        let tx = self.db.unchecked_transaction().map_err(|e| e.to_string())?;
+        // Nouvelle version d'une fiche (même source, autre empreinte) : son
+        // ancienne ligne sera remplacée, on retire aussi son index.
+        tx.execute(
+            "DELETE FROM fiches_fts WHERE rowid IN
+             (SELECT fts_row(id) FROM fiches WHERE source = ?1 AND id != ?2)",
+            params![source_key(fiche), id],
+        )
+        .map_err(|e| e.to_string())?;
+        for table in ["fiche_genres", "fiche_search"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE id IN
+                     (SELECT id FROM fiches WHERE source = ?1 AND id != ?2)"
+                ),
+                params![source_key(fiche), id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        moves::record(&tx, source_key(fiche).as_deref(), &id).map_err(|e| e.to_string())?;
+        let genres = genres_of(b);
+        tx.execute(
+            "INSERT OR REPLACE INTO fiches (id, category, title, year, subtitle, size_bytes,
+                 publisher, publisher_name, published_at, has_image, demo, json, adult, source, origin)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14)",
+            params![
+                id,
+                b.category.as_str(),
+                b.title.trim(),
+                b.year,
+                subtitle(fiche),
+                b.size_bytes as i64,
+                b.publisher,
+                b.publisher_name,
+                b.published_at as i64,
+                b.image_hex.is_some(),
+                json,
+                is_adult(&b.tags) || genres.contains(&ADULT_GENRE),
+                source_key(fiche),
+                origin
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM fiches_fts WHERE rowid = fts_row(?1)", [&id])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO fiches_fts (rowid, id, title, body) VALUES (fts_row(?1), ?1, ?2, ?3)",
+            params![id, b.title, body_text],
+        )
+        .map_err(|e| e.to_string())?;
+        set_genres(&tx, &id, &genres).map_err(|e| e.to_string())?;
+        if let Some(work) = works::of_body(b) {
+            works::set(&tx, &id, Some(&work)).map_err(|e| e.to_string())?;
+        }
+        hashes::set(&tx, &id, b.magnet.as_deref()).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO fiche_search (id, name, has_desc, licence) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id,
+                b.details.get("torrent").unwrap_or(&b.title).to_lowercase(),
+                !b.description.is_empty(),
+                format!("{} {}", b.licence, b.tags.join(" ")).to_lowercase()
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Vrai si une fiche de cette source (voir `source_key`) existe.
+    pub fn has_source(&self, key: &str) -> rusqlite::Result<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM fiches WHERE source = ?1)",
+            [key],
+            |r| r.get(0),
+        )
+    }
+
+    /// Catégorie de la fiche de cette source, si elle existe.
+    pub fn source_category(&self, key: &str) -> rusqlite::Result<Option<String>> {
+        self.db
+            .query_row(
+                "SELECT category FROM fiches WHERE source = ?1 LIMIT 1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    /// Fiches transmissibles aux pairs, après le curseur `after` (numéro de
+    /// ligne SQLite, croissant). Les fiches des sources personnelles restent
+    /// sur ce PC.
+    pub fn since(&self, after: i64, limit: u32) -> rusqlite::Result<Vec<(i64, Fiche)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT rowid, json FROM fiches
+             WHERE demo = 0 AND rowid > ?1
+               AND NOT EXISTS (SELECT 1 FROM json_each(fiches.json, '$.tags')
+                               WHERE value = 'prive')
+             ORDER BY rowid ASC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after, limit], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        Ok(rows
+            .filter_map(|r| r.ok())
+            .filter_map(|(row, json)| Some((row, serde_json::from_str(&json).ok()?)))
+            .collect())
+    }
+
+    pub fn contains(&self, id: &str) -> rusqlite::Result<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM fiches WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )
+    }
+
+    /// Retire toutes les fiches d'une origine (source coupée ou supprimée).
+    pub fn remove_origin(&self, origin: &str) -> rusqlite::Result<usize> {
+        self.remove_where("origin = ?1", origin)
+    }
+
+    /// Retire la fiche d'une source précise (partage retiré).
+    pub fn remove_source(&self, key: &str) -> rusqlite::Result<usize> {
+        self.remove_where("source = ?1", key)
+    }
+
+    /// Oublie les essais d'infos de la fiche de `key`, qui va être refaite
+    /// (remplacée par `insert`, qui garde le lien de l'ancien identifiant).
+    pub fn forget_tries(&self, key: &str) -> rusqlite::Result<()> {
+        self.init_enrich()?;
+        self.db.execute(
+            "DELETE FROM enrich_tried WHERE source IN (?1, ?2 || ?1)",
+            params![key, meta::TRIED_PREFIX],
+        )?;
+        Ok(())
+    }
+
+    /// Fiches de ce PC (hors fiches reçues de pairs) signées par `publisher`.
+    pub fn signed_by(&self, publisher: &str) -> rusqlite::Result<Vec<(Fiche, String)>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT json, origin FROM fiches WHERE publisher = ?1 AND origin != 'pair'")?;
+        let rows = stmt.query_map([publisher], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        Ok(rows
+            .filter_map(|r| r.ok())
+            .filter_map(|(json, origin)| Some((serde_json::from_str(&json).ok()?, origin)))
+            .collect())
+    }
+
+    /// Retire une fiche par son identifiant.
+    pub fn remove_id(&self, id: &str) -> rusqlite::Result<usize> {
+        self.remove_where("id = ?1", id)
+    }
+
+    /// Recalcule les genres de toutes les fiches (nouvelle version des règles).
+    fn index_all_genres(&self) -> rusqlite::Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM fiche_genres", [])?;
+        {
+            let mut stmt = tx.prepare("SELECT id, json FROM fiches")?;
+            let rows: Vec<(String, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (id, json) in rows {
+                if let Ok(f) = serde_json::from_str::<Fiche>(&json) {
+                    set_genres(&tx, &id, &genres_of(&f.body))?;
+                }
+            }
+        }
+        tx.commit()
+    }
+
+    /// Retire les fiches publiées depuis les dossiers de `.torrent`. Les
+    /// dossiers encore actifs les republient à la lecture suivante.
+    pub fn remove_folder_fiches(&self, publisher: &str) -> rusqlite::Result<usize> {
+        self.remove_where_like_source(&format!("{publisher}:dossier:%"))
+    }
+
+    fn remove_where_like_source(&self, pattern: &str) -> rusqlite::Result<usize> {
+        self.remove_where("source LIKE ?1", pattern)
+    }
+
+    fn remove_where(&self, condition: &str, value: &str) -> rusqlite::Result<usize> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            &format!(
+                "DELETE FROM fiches_fts WHERE rowid IN
+                 (SELECT fts_row(id) FROM fiches WHERE {condition})"
+            ),
+            [value],
+        )?;
+        tx.execute(
+            &format!(
+                "DELETE FROM fiche_genres WHERE id IN (SELECT id FROM fiches WHERE {condition})"
+            ),
+            [value],
+        )?;
+        // Une fiche refaite (reclassée, dossier relu) repart de zéro pour les
+        // infos : sinon elle passerait pour « déjà cherchée » et resterait vide.
+        tx.execute(
+            &format!(
+                "DELETE FROM enrich_tried WHERE source IN (SELECT source FROM fiches WHERE {condition})
+                    OR source IN (SELECT ?2 || source FROM fiches WHERE {condition})"
+            ),
+            params![value, meta::TRIED_PREFIX],
+        )?;
+        let n = tx.execute(&format!("DELETE FROM fiches WHERE {condition}"), [value])?;
+        tx.commit()?;
+        if n > 0 {
+            self.drop_orphan_complements()?;
+        }
+        Ok(n)
+    }
+
+    /// Nombre de fiches par origine, pour les réglages.
+    pub fn origin_counts(&self) -> rusqlite::Result<Vec<(String, u32)>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT origin, COUNT(*) FROM fiches GROUP BY origin")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    }
+
+    pub fn remove_demo(&self) -> rusqlite::Result<usize> {
+        self.db.execute(
+            "DELETE FROM fiches_fts WHERE rowid IN (SELECT fts_row(id) FROM fiches WHERE demo = 1)",
+            [],
+        )?;
+        self.db.execute("DELETE FROM fiches WHERE demo = 1", [])
+    }
+
+    /// Exécute une requête « clé, nombre » ou reprend son dernier résultat
+    /// si rien n'a été écrit depuis.
+    fn cached_counts(
+        &self,
+        sql: &str,
+        args: &[rusqlite::types::Value],
+    ) -> rusqlite::Result<Vec<(String, u32)>> {
+        let key = format!("{sql}\u{0}{args:?}");
+        // Écritures de cette connexion, ou d'une autre (lecture seule).
+        let other: u64 = self
+            .db
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        let changes = self.db.total_changes() ^ (other << 32);
+        {
+            let mut cache = self.counts.borrow_mut();
+            if cache.changes != changes || cache.entries.len() > 256 {
+                cache.changes = changes;
+                cache.entries.clear();
+            }
+            if let Some(hit) = cache.entries.get(&key) {
+                return Ok(hit.clone());
+            }
+        }
+        let mut stmt = self.db.prepare_cached(sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(args.iter()), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        self.counts.borrow_mut().entries.insert(key, rows.clone());
+        Ok(rows)
+    }
+
+    pub fn search(&self, q: &SearchQuery) -> rusqlite::Result<SearchResult> {
+        let mut filters: Vec<String> = Vec::new();
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+
+        let fts = fts_query(&q.query);
+        if let Some(fts) = &fts {
+            filters.push("f.id IN (SELECT id FROM fiches_fts WHERE fiches_fts MATCH ?)".into());
+            args.push(fts.clone().into());
+        }
+        if let Some(min) = q.year_min {
+            filters.push("f.year >= ?".into());
+            args.push(i64::from(min).into());
+        }
+        if let Some(max) = q.year_max {
+            filters.push("f.year <= ?".into());
+            args.push(i64::from(max).into());
+        }
+        if q.hide_adult {
+            filters.push("f.adult = 0".into());
+        }
+        if let Some(work) = q.work.as_deref().filter(|w| works::is_valid(w)) {
+            filters.push("f.id IN (SELECT id FROM fiche_works WHERE work = ?)".into());
+            args.push(work.to_owned().into());
+        }
+        filters::push(
+            &q.advanced,
+            crate::import::text::now(),
+            &mut filters,
+            &mut args,
+        );
+        let base_where = where_clause(&filters);
+
+        // Compteurs par catégorie : calculés avant le filtre de catégorie,
+        // pour que les onglets montrent ce que chaque catégorie contient.
+        let counts = self.cached_counts(
+            &format!("SELECT f.category, COUNT(*) FROM fiches f {base_where} GROUP BY f.category"),
+            &args,
+        )?;
+
+        if let Some(cat) = q.category.as_deref().and_then(Category::parse) {
+            filters.push("f.category = ?".into());
+            args.push(cat.as_str().to_owned().into());
+        }
+        // Compteurs par genre : avant le filtre de genre, pour la même raison.
+        let mut genres = Vec::new();
+        if let Some(cat) = q.category.as_deref().and_then(Category::parse) {
+            let sql = format!(
+                "SELECT g.genre, COUNT(*) FROM fiche_genres g JOIN fiches f ON f.id = g.id
+                 {} GROUP BY g.genre",
+                where_clause(&filters)
+            );
+            let found: std::collections::HashMap<String, u32> =
+                self.cached_counts(&sql, &args)?.into_iter().collect();
+            genres = genre_rules(cat)
+                .iter()
+                .filter_map(|(slug, _)| found.get(*slug).map(|n| ((*slug).to_owned(), *n)))
+                .collect();
+            if let Some(g) = q.genre.as_deref().filter(|g| is_known(cat, g)) {
+                filters.push("f.id IN (SELECT id FROM fiche_genres WHERE genre = ?)".into());
+                args.push(g.to_owned().into());
+            }
+        }
+        let full_where = where_clause(&filters);
+
+        let total = self
+            .cached_counts(
+                &format!("SELECT '', COUNT(*) FROM fiches f {full_where}"),
+                &args,
+            )?
+            .first()
+            .map_or(0, |(_, n)| *n);
+
+        // Torrents d'une série, ordre par défaut : saison puis épisode, en
+        // nombres (S02E3 avant S02E12), la saison complète en tête de sa saison.
+        let by_episode = q.work.as_deref().is_some_and(|w| w.starts_with("tv:"))
+            && matches!(q.sort.as_str(), "" | "recent");
+        let order = match q.sort.as_str() {
+            _ if by_episode => {
+                "episode_key(coalesce(json_extract(f.json, '$.details.torrent'), f.title)), \
+                 f.title COLLATE NOCASE"
+            }
+            "titre" => "f.title COLLATE NOCASE ASC",
+            "titre_desc" => "f.title COLLATE NOCASE DESC",
+            "annee" => "f.year IS NULL, f.year DESC, f.title COLLATE NOCASE",
+            "annee_asc" => "f.year IS NULL, f.year ASC, f.title COLLATE NOCASE",
+            "taille" => "f.size_bytes DESC",
+            "taille_asc" => "f.size_bytes ASC",
+            "ancien" => "f.published_at ASC, f.title COLLATE NOCASE",
+            _ => "f.published_at DESC, f.title COLLATE NOCASE",
+        };
+        let limit = q.limit.clamp(1, PAGE_MAX);
+        let sql = format!(
+            "SELECT f.id, f.category, f.title, f.year, f.subtitle, f.size_bytes, f.publisher,
+                    f.publisher_name,
+                    f.has_image OR EXISTS (SELECT 1 FROM complements c WHERE c.fiche_id = f.id
+                        AND json_extract(c.json, '$.image_hex') IS NOT NULL),
+                    f.origin, json_extract(f.json, '$.details.torrent'),
+                    (SELECT group_concat(genre) FROM fiche_genres g WHERE g.id = f.id)
+             FROM fiches f {full_where} ORDER BY {order} LIMIT {limit} OFFSET {}",
+            q.offset
+        );
+        let mut stmt = self.db.prepare(&sql)?;
+        let items = stmt
+            .query_map(params_from_iter(args.iter()), |r| {
+                let publisher: String = r.get(6)?;
+                let category: String = r.get(1)?;
+                let title: String = r.get(2)?;
+                let torrent: Option<String> = r.get(10)?;
+                let name = torrent.as_deref().unwrap_or(&title);
+                let episode = (category == "serie")
+                    .then(|| Episode::from_name(name))
+                    .flatten();
+                let variant = variant::of(name);
+                let genres: Option<String> = r.get(11)?;
+                Ok(FicheSummary {
+                    id: r.get(0)?,
+                    category,
+                    title,
+                    year: r.get(3)?,
+                    subtitle: r.get(4)?,
+                    size_bytes: r.get::<_, i64>(5)? as u64,
+                    publisher_fingerprint: fingerprint_hex(&publisher),
+                    publisher_name: r.get(7)?,
+                    has_image: r.get(8)?,
+                    origin: r.get(9)?,
+                    episode,
+                    variant,
+                    genres: genres
+                        .map(|g| g.split(',').map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let suggestion = if total == 0 && fts.is_some() {
+            self.suggest(&q.query, q.hide_adult)?
+        } else {
+            None
+        };
+        Ok(SearchResult {
+            total,
+            counts,
+            genres,
+            items,
+            suggestion,
+        })
+    }
+
+    /// Ajoute aux fiches existantes la forme simple de leur titre dans
+    /// l'index de recherche (voir `suggest::plain`).
+    fn index_plain_titles(&self) -> rusqlite::Result<()> {
+        let rows: Vec<(String, String)> = {
+            let mut stmt = self.db.prepare("SELECT id, title FROM fiches")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let tx = self.db.unchecked_transaction()?;
+        for (id, title) in rows {
+            let plain = suggest::plain(&title);
+            if plain != title.to_lowercase() {
+                tx.execute(
+                    "UPDATE fiches_fts SET body = ?2 || ' ' || body WHERE id = ?1",
+                    rusqlite::params![id, plain],
+                )?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Titre le plus proche d'une recherche qui n'a rien donné.
+    fn suggest(&self, query: &str, hide_adult: bool) -> rusqlite::Result<Option<String>> {
+        let mut stmt = self
+            .db
+            .prepare_cached("SELECT DISTINCT title FROM fiches WHERE NOT (?1 AND adult = 1)")?;
+        let titles: Vec<String> = stmt
+            .query_map([hide_adult], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(suggest::best(query, titles.iter().map(String::as_str)))
+    }
+
+    /// Image d'une fiche (hexadécimal), chargée à part par la grille.
+    /// Vrai si la fiche est un contenu X (étiquette ou genre).
+    pub fn is_adult(&self, id: &str) -> rusqlite::Result<bool> {
+        self.db
+            .query_row("SELECT adult FROM fiches WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .map(|a| a.unwrap_or(false))
+    }
+
+    pub fn image(&self, id: &str) -> rusqlite::Result<Option<String>> {
+        // Seule l'image est extraite : relire et décoder toute la fiche
+        // (80 Ko en moyenne) pour chaque vignette ralentissait la grille.
+        let own: Option<String> = self
+            .db
+            .query_row(
+                "SELECT json_extract(json, '$.image_hex') FROM fiches
+                 WHERE id = ?1 AND has_image = 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if own.is_some() {
+            return Ok(own);
+        }
+        self.db
+            .query_row(
+                "SELECT json_extract(json, '$.image_hex') FROM complements
+                 WHERE fiche_id = ?1 AND json_extract(json, '$.image_hex') IS NOT NULL
+                 ORDER BY published_at DESC LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    /// Note qu'une fiche vient d'être ouverte (elle reste plus longtemps
+    /// dans le cache des fiches des pairs).
+    pub fn mark_opened(&self, id: &str) {
+        let _ = self.db.execute(
+            "UPDATE fiches SET last_opened = unixepoch() WHERE id = ?1",
+            [id],
+        );
+    }
+
+    pub fn get(&self, id: &str) -> rusqlite::Result<Option<FicheDetail>> {
+        let row: Option<(String, String)> = self
+            .db
+            .query_row("SELECT json, origin FROM fiches WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let complement = self.complement_for(id)?;
+        let work = self.work_of(id)?;
+        Ok(row.and_then(|(json, origin)| {
+            let mut fiche: Fiche = serde_json::from_str(&json).ok()?;
+            // Affichage seulement : la fiche signée reste intacte en base.
+            if let Some(c) = &complement {
+                crate::enrich::apply_complement(&mut fiche.body, &c.body);
+            }
+            Some(FicheDetail {
+                id: fiche.id(),
+                origin,
+                publisher_fingerprint: fingerprint_hex(&fiche.body.publisher),
+                detail_keys: fiche.body.category.detail_keys().to_vec(),
+                work,
+                fiche,
+            })
+        }))
+    }
+}
+
+impl Catalogue {
+    /// Si les fiches dépassent `limit + 200 Mo`, retire celles venues de
+    /// pairs, des moins récemment ouvertes aux plus récentes, jusqu'à revenir
+    /// sous la limite. Les sources et les partages ne sont jamais concernés.
+    pub fn trim_peer_cache(&self, limit_bytes: u64) -> rusqlite::Result<usize> {
+        const GRACE: u64 = 200 * 1024 * 1024;
+        self.trim_peers_to(limit_bytes, GRACE)
+    }
+
+    fn trim_peers_to(&self, limit: u64, grace: u64) -> rusqlite::Result<usize> {
+        // Les pages occupées majorent le poids des fiches et se lisent tout
+        // de suite : le calcul exact (toutes les fiches relues) est réservé
+        // au cas où la limite pourrait être dépassée.
+        if self.used_pages_bytes()? <= limit.saturating_add(grace) {
+            return Ok(0);
+        }
+        let used = self.data_bytes()?;
+        if used <= limit.saturating_add(grace) {
+            return Ok(0);
+        }
+        let excess = used - limit;
+        // Les fiches à oublier, juste assez pour revenir sous la limite.
+        let ids: Vec<String> = {
+            let mut stmt = self.db.prepare(
+                "SELECT id, length(json) + COALESCE((SELECT SUM(length(c.json))
+                        FROM complements c WHERE c.fiche_id = fiches.id), 0)
+                 FROM fiches WHERE origin = 'pair'
+                 ORDER BY last_opened ASC, published_at ASC",
+            )?;
+            let mut rows = stmt.query([])?;
+            let (mut ids, mut freed) = (Vec::new(), 0u64);
+            while freed < excess {
+                let Some(row) = rows.next()? else { break };
+                ids.push(row.get::<_, String>(0)?);
+                freed += row.get::<_, i64>(1)?.unsigned_abs();
+            }
+            ids
+        };
+        let tx = self.db.unchecked_transaction()?;
+        let mut removed = 0;
+        for id in &ids {
+            tx.execute("DELETE FROM fiches_fts WHERE rowid = fts_row(?1)", [id])?;
+            tx.execute("DELETE FROM fiche_genres WHERE id = ?1", [id])?;
+            removed += tx.execute("DELETE FROM fiches WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        if removed > 0 {
+            self.drop_orphan_complements()?;
+            self.db.execute_batch("VACUUM;")?;
+        }
+        Ok(removed)
+    }
+
+    fn used_pages_bytes(&self) -> rusqlite::Result<u64> {
+        self.db.query_row(
+            "SELECT (p.page_count - f.freelist_count) * s.page_size
+             FROM pragma_page_count() p, pragma_freelist_count() f, pragma_page_size() s",
+            [],
+            |r| r.get::<_, i64>(0).map(|n| n.max(0).unsigned_abs()),
+        )
+    }
+
+    fn data_bytes(&self) -> rusqlite::Result<u64> {
+        self.db.query_row(
+            "SELECT (SELECT COALESCE(SUM(length(json)), 0) FROM fiches)
+                  + (SELECT COALESCE(SUM(length(json)), 0) FROM complements)",
+            [],
+            |r| r.get::<_, i64>(0).map(|n| n.max(0).unsigned_abs()),
+        )
+    }
+}
+
+fn set_genres(tx: &Connection, id: &str, genres: &[&str]) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM fiche_genres WHERE id = ?1", [id])?;
+    for g in genres {
+        tx.execute(
+            "INSERT INTO fiche_genres (id, genre) VALUES (?1, ?2)",
+            params![id, g],
+        )?;
+    }
+    Ok(())
+}
+
+fn where_clause(filters: &[String]) -> String {
+    if filters.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", filters.join(" AND "))
+    }
+}
+
+/// Ligne secondaire de la carte : l'artiste pour la musique, l'auteur pour un
+/// livre, la réalisation pour un film…
+fn subtitle(fiche: &Fiche) -> Option<String> {
+    [
+        "artiste",
+        "auteur",
+        "realisation",
+        "studio",
+        "editeur",
+        "version",
+    ]
+    .iter()
+    .find_map(|k| fiche.body.details.get(*k).cloned())
+}
+
+fn fingerprint_hex(publisher: &str) -> String {
+    hex::decode(publisher)
+        .ok()
+        .and_then(|v| <[u8; 32]>::try_from(v).ok())
+        .map(|k| fingerprint_of(&k))
+        .unwrap_or_default()
+}
+
+/// Transforme la saisie en requête FTS5 sûre : chaque mot devient un préfixe
+/// entre guillemets, tous les mots doivent être présents.
+/// Une même œuvre d'une même source, par un même publieur, n'est gardée
+/// qu'une fois.
+pub fn source_key(fiche: &Fiche) -> Option<String> {
+    let (name, id) = fiche.body.external_ids.iter().next()?;
+    Some(format!("{}:{name}:{id}", fiche.body.publisher))
+}
+
+/// Genre des fiches de contenu X (voir `veldra_core::genres`).
+const ADULT_GENRE: &str = "xxx";
+
+/// Étiquettes qui signalent un contenu pour adultes (filtrage local).
+fn is_adult(tags: &[String]) -> bool {
+    const MARKERS: [&str; 5] = ["adulte", "adult", "nsfw", "xxx", "18+"];
+    tags.iter()
+        .any(|t| MARKERS.contains(&t.trim().to_lowercase().as_str()))
+}
+
+fn fts_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = input
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .take(8)
+        .map(|t| format!("\"{t}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdata;
+
+    #[test]
+    fn reconnait_les_etiquettes_adultes() {
+        let tags = |v: &[&str]| v.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert!(is_adult(&tags(&["film", " NSFW "])));
+        assert!(is_adult(&tags(&["18+"])));
+        assert!(!is_adult(&tags(&["adultes et enfants", "famille"])));
+    }
+
+    fn filled() -> Catalogue {
+        let c = Catalogue::in_memory().unwrap();
+        testdata::seed(&c).unwrap();
+        c
+    }
+
+    fn search(c: &Catalogue, f: impl FnOnce(&mut SearchQuery)) -> SearchResult {
+        let mut q = SearchQuery {
+            limit: 50,
+            ..Default::default()
+        };
+        f(&mut q);
+        c.search(&q).unwrap()
+    }
+
+    #[test]
+    fn recherche_sans_accents_et_par_prefixe() {
+        let c = filled();
+        let r = search(&c, |q| q.query = "miserab".into());
+        assert_eq!(r.items.len(), 1);
+        assert_eq!(r.items[0].title, "Les Misérables");
+        assert_eq!(
+            search(&c, |q| q.query = "vingt mille LIEUES".into()).total,
+            1
+        );
+    }
+
+    #[test]
+    fn filtre_par_categorie_et_compte() {
+        let c = filled();
+        let all = search(&c, |_| {});
+        let r = search(&c, |q| q.category = Some("musique".into()));
+        assert!(r.items.iter().all(|i| i.category == "musique"));
+        assert!(r.total > 0 && r.total < all.total);
+        let music = all.counts.iter().find(|(k, _)| k == "musique").unwrap().1;
+        assert_eq!(music, r.total);
+    }
+
+    #[test]
+    fn filtre_par_annee_et_tri() {
+        let c = filled();
+        let r = search(&c, |q| {
+            q.year_max = Some(1930);
+            q.sort = "annee".into();
+        });
+        assert!(r.items.iter().all(|i| i.year.unwrap() <= 1930));
+        assert!(r.items.windows(2).all(|w| w[0].year >= w[1].year));
+    }
+
+    #[test]
+    fn saisie_hostile_sans_erreur() {
+        let c = filled();
+        for q in ["\"", "NEAR(", "a OR", "*", "'; DROP TABLE fiches; --"] {
+            search(&c, |s| s.query = q.into());
+        }
+        assert!(search(&c, |_| {}).total > 0);
+    }
+
+    #[test]
+    fn sous_categories() {
+        let c = filled();
+        let films = search(&c, |s| s.category = Some("film".into()));
+        let horreur = films
+            .genres
+            .iter()
+            .find(|(g, _)| g == "horreur")
+            .map(|(_, n)| *n);
+        assert_eq!(horreur, Some(2));
+        let r = search(&c, |s| {
+            s.category = Some("film".into());
+            s.genre = Some("horreur".into());
+        });
+        assert_eq!(r.total, 2);
+        // Genre inconnu : ignoré, pas d'erreur.
+        let r = search(&c, |s| {
+            s.category = Some("film".into());
+            s.genre = Some("'; DROP".into());
+        });
+        assert_eq!(r.total, films.total);
+    }
+
+    #[test]
+    fn detail_d_une_fiche() {
+        let c = filled();
+        let first = &search(&c, |_| {}).items[0];
+        let d = c.get(&first.id).unwrap().unwrap();
+        assert_eq!(d.origin, "archive");
+        assert_eq!(c.remove_demo().unwrap(), 0);
+        assert!(search(&c, |_| {}).total > 0);
+        assert!(!c.since(0, 10).unwrap().is_empty());
+        assert!(c.remove_origin("archive").unwrap() > 0);
+        assert_eq!(search(&c, |_| {}).total, 0);
+    }
+
+    #[test]
+    fn le_nettoyage_ne_retire_que_les_fiches_de_pairs() {
+        let c = filled();
+        let total = c.data_bytes().unwrap();
+        // La moitié des fiches vient de pairs ; une d'elles a été ouverte.
+        c.db.execute_batch(
+            "UPDATE fiches SET origin = 'pair'
+             WHERE id IN (SELECT id FROM fiches ORDER BY id LIMIT (SELECT COUNT(*) / 2 FROM fiches));",
+        )
+        .unwrap();
+        let opened: String =
+            c.db.query_row(
+                "SELECT id FROM fiches WHERE origin = 'pair' LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        c.get(&opened).unwrap();
+        let others = |c: &Catalogue| -> i64 {
+            c.db.query_row(
+                "SELECT COUNT(*) FROM fiches WHERE origin != 'pair'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let before = others(&c);
+
+        // Sous la limite (marge comprise) : rien ne bouge.
+        assert_eq!(c.trim_peers_to(total, 0).unwrap(), 0);
+        assert_eq!(c.trim_peers_to(0, total).unwrap(), 0);
+
+        // Limite nulle : toutes les fiches de pairs partent, jamais les autres.
+        let removed = c.trim_peers_to(0, 0).unwrap();
+        assert!(removed > 0);
+        assert_eq!(others(&c), before);
+        let pairs: i64 =
+            c.db.query_row(
+                "SELECT COUNT(*) FROM fiches WHERE origin = 'pair'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(pairs, 0);
+    }
+
+    #[test]
+    fn la_fiche_ouverte_part_en_dernier() {
+        let c = filled();
+        c.db.execute_batch("UPDATE fiches SET origin = 'pair';")
+            .unwrap();
+        let ids: Vec<String> = {
+            let mut st =
+                c.db.prepare("SELECT id FROM fiches ORDER BY published_at")
+                    .unwrap();
+            let ids = st
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            ids
+        };
+        // La plus ancienne fiche serait retirée en premier, sauf si on l'ouvre.
+        c.mark_opened(&ids[0]);
+        let keep: u64 =
+            c.db.query_row(
+                "SELECT length(json) FROM fiches WHERE id = ?1",
+                [&ids[0]],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            .unsigned_abs();
+        c.trim_peers_to(keep, 0).unwrap();
+        assert!(c.contains(&ids[0]).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod episode_tests {
+    use super::Episode;
+
+    #[test]
+    fn saison_episode_ou_integrale() {
+        let e = |name: &str| Episode::from_name(name);
+        assert_eq!(
+            e("NCIS.S03.FRENCH.1080p.WEB").unwrap(),
+            Episode {
+                season: Some(3),
+                episode: None,
+                complete: true
+            }
+        );
+        assert_eq!(
+            e("NCIS S03E05 MULTi 720p").unwrap(),
+            Episode {
+                season: Some(3),
+                episode: Some(5),
+                complete: false
+            }
+        );
+        assert!(e("NCIS INTEGRALE FRENCH").unwrap().complete);
+        assert!(e("Inception.2010.1080p").is_none());
+    }
+
+    /// Le nom du torrent est lu dans la fiche enregistrée (pas de niveau « body »).
+    #[test]
+    fn badge_lu_depuis_le_nom_du_torrent() {
+        use std::collections::BTreeMap;
+        use veldra_core::fiche::{Category, FicheBody, FORMAT_VERSION};
+        use veldra_core::Identity;
+
+        let key = Identity::generate();
+        let body = FicheBody {
+            version: FORMAT_VERSION,
+            category: Category::Serie,
+            title: "NCIS Origins".into(),
+            year: Some(2024),
+            description: String::new(),
+            tags: Vec::new(),
+            details: BTreeMap::from([(
+                "torrent".to_owned(),
+                "NCIS.Origins.S01E12.FRENCH.WEBRip.x264.mp4".to_owned(),
+            )]),
+            external_ids: BTreeMap::new(),
+            size_bytes: 1,
+            magnet: None,
+            image_hex: None,
+            licence: String::new(),
+            publisher: key.public_key_hex(),
+            publisher_name: "Test".into(),
+            published_at: 1,
+        };
+        let c = super::Catalogue::in_memory().unwrap();
+        c.insert(&body.sign(&key).unwrap(), "moi").unwrap();
+        let r = c
+            .search(&super::SearchQuery {
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            r.items[0].episode,
+            Some(Episode {
+                season: Some(1),
+                episode: Some(12),
+                complete: false
+            })
+        );
+    }
+}
+
+#[cfg(test)]
+mod requete_tests {
+    use super::*;
+
+    #[test]
+    fn requete_complete_de_l_interface() {
+        let mut q: SearchQuery = serde_json::from_str(
+            r#"{"sort":"recent","year_min":null,"year_max":null,"size_min_mb":null,
+                "size_max_mb":null,"added_days":null,"kind":null,"publisher":"","exclude":"",
+                "with_image":false,"with_description":false,"quality":[],"language":[],
+                "source":[],"codec":[],"audio":[],"hdr":[],"origins":[],"licence":[],
+                "category":null,"genre":null,"query":"","offset":0,"limit":50}"#,
+        )
+        .unwrap();
+        assert_eq!(q.limit, 50);
+        let c = Catalogue::in_memory().unwrap();
+        crate::testdata::seed(&c).unwrap();
+        let all = c.search(&q).unwrap().total;
+        assert!(all > 0);
+        // Filtres lus dans `fiche_search` : un filtre réduit, un autre aussi.
+        q.advanced.with_description = true;
+        let with_desc = c.search(&q).unwrap().total;
+        assert!(with_desc > 0 && with_desc <= all);
+        q.advanced.quality = vec!["2160p".into()];
+        assert!(c.search(&q).unwrap().total <= with_desc);
+    }
+}

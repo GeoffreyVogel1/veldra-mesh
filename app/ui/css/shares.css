@@ -1,0 +1,41 @@
+/* Mes partages : onglets PC / seedbox, barre de filtres, affiches et seedbox. */
+
+.shares-tabs { margin-bottom: var(--space-4); }
+.shares-tabs .chip { display: inline-flex; align-items: center; gap: var(--space-2); }
+.shares-pane { display: grid; gap: var(--space-4); min-width: 0; }
+.shares-pane[hidden] { display: none; }
+
+.shares-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.shares-tools[hidden] { display: none; }
+.shares-tools .input { min-height: 36px; width: auto; }
+.shares-tools__search { flex: 1 1 140px; min-width: 0; }
+.shares-tools .select { flex: 0 1 auto; min-width: 0; }
+.shares-tools .view-modes { margin-left: auto; }
+.shares-posters { --poster-columns: 7; }
+.shares-posters[hidden], .share-list[hidden] { display: none; }
+.shares-nomatch { color: var(--color-text-muted); }
+
+.share-badge { max-width: 100%; padding: 1px var(--space-2); border-radius: var(--radius-sm); font-size: 0.7rem; font-weight: 700; line-height: 1.35; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-on-solid); background: var(--color-success); }
+.share-badge--preparation { background: var(--color-primary); }
+.share-badge--erreur { background: var(--color-danger); }
+.share-badge--wanted { background: var(--color-warning); }
+
+/* Seedbox */
+.seedbox__body { display: grid; gap: var(--space-4); min-width: 0; }
+.seedbox__body[hidden] { display: none; }
+.seedbox__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; padding: var(--space-4); }
+.seedbox__name { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.seedbox__name .icon { flex: none; color: var(--color-accent); }
+.seedbox__actions { display: flex; gap: var(--space-2); }
+.seedbox__stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
+.seedbox__stats:empty { display: none; }
+.seedbox__stats dt { grid-row: 1; font-size: 0.78rem; color: var(--color-text-muted); }
+.seedbox__stats dd { grid-row: 2; margin: 0; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.seedbox__error { grid-column: 1 / -1; margin: 0; }
+.seedbox__list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.seedbox__item { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+.seedbox__item-name { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seedbox__item-meta { font-size: 0.82rem; color: var(--color-text-muted); }
+.seedbox__item[data-state="erreur"] .seedbox__item-meta { color: var(--color-danger); }
+.seedbox__forget { margin-right: auto; color: var(--color-danger); }
+.seedbox__forget[hidden] { display: none; }

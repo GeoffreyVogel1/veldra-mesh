@@ -1,0 +1,385 @@
+/**
+ * Faux service pour prévisualiser l'interface dans un navigateur, sans Rust.
+ * Il imite les réponses des commandes ; il ne chiffre rien et ne garde rien.
+ * `?langue=en-GB&continent=europe` simule une langue déjà choisie.
+ */
+import { boutiqueCommands } from './preview-boutique.js';
+import { seedboxCommands } from './preview-seedbox.js';
+import { serveurCommands } from './preview-serveur.js';
+import { decorate, mediaCommands, mediaUrl } from './preview-media.js';
+import { homeCommands } from './preview-home.js';
+
+const params = new URLSearchParams(location.search);
+const profiles = [];
+let session = null;
+let calendarEvents = [];
+let wgTunnels = [];
+let remembered = false;
+let interfacePrefs = { continent: params.get('continent'), locale: params.get('langue') };
+const keys = {};
+
+let settings = {
+    download_dir: '/home/alice/Téléchargements/Veldra',
+    download_limit_kib: 0,
+    upload_limit_kib: 0,
+    cache_limit_mb: 400,
+    max_active_downloads: 4,
+    disk_reserve_gb: 2,
+    start_with_pc: true,
+    hide_adult: true,
+    sources: { archive_org: true, peers: true, custom: [], refresh: 'semaine' },
+    shares: [],
+    network: { upnp: true, torrent_port: 47813, fiche_port: 47812, dht_port: 47814 },
+    appearance: { theme: 'sombre', accent: 'bleu', density: 'confortable', text_size: 'normal', animations: true },
+};
+
+const fingerprint = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
+const normalize = (p) => p.toLowerCase().normalize('NFKD').replace(/[̀-ͯ_.-]/g, '').replace(/[1i]/g, 'l').replace(/0/g, 'o');
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
+const fiche = (id, category, title, year, subtitle, size, details, description) => ({
+    id: id.padEnd(32, '0'), category, title, year, subtitle, size_bytes: size, origin: 'archive', has_image: false,
+    publisher_fingerprint: '5FDA', publisher_name: 'Archive.org', details, description,
+    tags: [], licence: 'Domaine public', published_at: 1764720000, magnet: null,
+});
+const GENRES = { a1: ['horreur', 'muet'], a2: ['science_fiction', 'muet'], a3: ['animation', 'comedie'], a4: ['animation', 'fantastique'], a5: ['science_fiction', 'drame'], a6: ['electronique'], a7: ['classique'], a8: ['roman', 'historique'], a9: ['roman', 'aventure'] };
+const FICHES = [
+    fiche('a1', 'film', 'Nosferatu', 1922, 'F. W. Murnau', 1.4 * GB, { realisation: 'F. W. Murnau', duree: '94 min' }, 'Le comte Orlok, vampire des Carpates, quitte son château pour Wisborg.'),
+    fiche('a2', 'film', 'Le Voyage dans la Lune', 1902, 'Georges Méliès', 180 * MB, { realisation: 'Georges Méliès', duree: '14 min' }, 'Des savants partent pour la Lune à bord d’un obus.'),
+    fiche('a3', 'film', 'Big Buck Bunny', 2008, 'Blender Foundation', 680 * MB, { realisation: 'Sacha Goedegebure' }, 'Un lapin géant face à trois rongeurs farceurs.'),
+    fiche('a4', 'film', 'Sintel', 2010, 'Blender Foundation', 1.1 * GB, { realisation: 'Colin Levy' }, 'Une jeune femme part à la recherche de son dragon.'),
+    fiche('a5', 'serie', 'Pioneer One', 2010, 'Saison 1', 2.3 * GB, { saison: '1', episodes: '6' }, 'Un vaisseau soviétique s’écrase dans le Montana.'),
+    fiche('a6', 'musique', 'Ghosts I–IV', 2008, 'Nine Inch Nails', 1.6 * GB, { artiste: 'Nine Inch Nails', pistes: '36' }, 'Album instrumental en 36 pistes, sous licence Creative Commons.'),
+    fiche('a7', 'musique', 'Open Goldberg Variations', 2012, 'Kimiko Ishizaka', 420 * MB, { artiste: 'Kimiko Ishizaka', pistes: '32' }, 'Les Variations Goldberg de Bach, dans le domaine public.'),
+    fiche('a8', 'livre', 'Les Misérables', 1862, 'Victor Hugo', 6 * MB, { auteur: 'Victor Hugo', format: 'EPUB' }, 'Jean Valjean, forçat libéré, cherche sa rédemption.'),
+    fiche('a9', 'livre', 'Vingt mille lieues sous les mers', 1870, 'Jules Verne', 4 * MB, { auteur: 'Jules Verne', format: 'EPUB' }, 'À bord du Nautilus avec le capitaine Nemo.'),
+    fiche('b1', 'document', 'Déclaration des droits de l’homme', 1789, 'Assemblée nationale', 2 * MB, { format: 'PDF' }, 'Texte fondateur de 1789.'),
+    fiche('b2', 'logiciel', 'Blender', 2025, 'Version 4.3', 340 * MB, { version: '4.3', systemes: 'Windows, Linux, macOS' }, 'Suite de création 3D libre.'),
+    fiche('b3', 'logiciel', 'VLC', 2025, 'Version 3.0', 42 * MB, { version: '3.0', systemes: 'Windows, Linux, macOS' }, 'Lecteur multimédia libre.'),
+    fiche('b4', 'jeu', 'SuperTuxKart', 2024, 'Version 1.4', 690 * MB, { studio: 'Communauté STK' }, 'Course de karts libre et déjantée.'),
+    fiche('b5', 'jeu', '0 A.D.', 2024, 'Wildfire Games', 2.6 * GB, { studio: 'Wildfire Games' }, 'Stratégie en temps réel historique.'),
+    fiche('b6', 'image', 'Photos d’Apollo 11', 1969, 'NASA', 900 * MB, { nombre: '1 400' }, 'Photographies de la mission Apollo 11.'),
+];
+// Doublons : la même œuvre en d'autres versions (répartition dans la grille).
+FICHES.splice(1, 0, { ...FICHES[0], id: 'a1b'.padEnd(32, '0') });
+FICHES.splice(3, 0, { ...FICHES[0], id: 'a1c'.padEnd(32, '0') });
+
+
+const torrents = [
+    { id: 'dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c', name: 'Big Buck Bunny', state: 'actif', progress: 0.42, downloaded_bytes: 116 * MB, uploaded_bytes: 54 * MB, total_bytes: 276 * MB, download_bps: 2.4 * MB, upload_bps: 310 * 1024, eta_secs: 0, error: null, folder: settings.download_dir, peers: 4, peers_seen: 11, seeders: 2, availability: 'verifie', problem: null, missing_bytes: null },
+    { id: 'c9e15763f722f23e98a29decdfae341b98d53056', name: 'Cosmos Laundromat', state: 'actif', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 900 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 6, seeders: 0, availability: 'vus', problem: 'pairs_injoignables', missing_bytes: null },
+    { id: '4a0c2f3b8e1d6c7a9b0e1f2d3c4b5a6978877665', name: 'Elephants Dream', state: 'disque', progress: 0.1, downloaded_bytes: 70 * MB, uploaded_bytes: 0, total_bytes: 700 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 0, seeders: 0, availability: 'aucun', problem: 'espace_disque', missing_bytes: 420 * MB },
+    { id: '5b1d3e4c9f2e7d8b0c1f2e3d4c5b6a7988776655', name: 'Spring', state: 'file', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 450 * MB, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: settings.download_dir, peers: 0, peers_seen: 0, seeders: 0, availability: 'aucun', problem: null, missing_bytes: null },
+    { id: '08ada5a7a6183aae1e09d831df6748d566095a10', name: 'Sintel', state: 'termine', progress: 1, downloaded_bytes: 1.1 * GB, uploaded_bytes: 1.3 * GB, total_bytes: 1.1 * GB, download_bps: 0, upload_bps: 120 * 1024, eta_secs: null, error: null, folder: settings.download_dir, peers: 1, peers_seen: 3, seeders: 0, availability: 'complet', problem: null, missing_bytes: null },
+];
+
+function tick() {
+    for (const t of torrents) {
+        if (t.state === 'actif' && t.download_bps > 0) {
+            t.progress = Math.min(1, t.progress + 0.004);
+            if (t.progress >= 1) { t.state = 'termine'; t.download_bps = 0; }
+        }
+        t.downloaded_bytes = Math.round(t.progress * t.total_bytes);
+        t.eta_secs = t.state === 'actif' && t.download_bps > 0 ? Math.round((t.total_bytes - t.downloaded_bytes) / t.download_bps) : null;
+    }
+}
+
+const maj = {
+    build: 1764868800, commit: '3614893a1b2c', platform: 'linux-x86_64', enabled: true, creator: false,
+    self_update: true, state: 'a_jour', message: '', checked_at: 0,
+    latest: { build: 1764868800, commit: '3614893a1b2c', published_at: 1764868800, notes: 'TMDB : une fiche refaite est de nouveau complétée' },
+};
+
+const commands = {
+    ...boutiqueCommands,
+    ...seedboxCommands,
+    ...serveurCommands,
+    ...homeCommands,
+    auth_state: () => ({ session, profiles: profiles.map(({ pseudo, fingerprint: f }) => ({ pseudo, fingerprint: f })) }),
+    check_pseudo: ({ pseudo }) => {
+        if (pseudo.length < 3 || pseudo.length > 24) throw 'Le pseudo doit contenir entre 3 et 24 caractères.';
+        if (!/^[\p{L}\p{N}][\p{L}\p{N}_.-]*[\p{L}\p{N}]$/u.test(pseudo)) throw 'Le pseudo ne peut contenir que des lettres, des chiffres et les signes _ - .';
+        if (profiles.some((p) => normalize(p.pseudo) === normalize(pseudo) && p.pseudo !== session?.pseudo)) throw 'Ce pseudo est déjà utilisé.';
+        return null;
+    },
+    register: ({ pseudo, password, acceptTerms }) => {
+        commands.check_pseudo({ pseudo });
+        if (!acceptTerms) throw 'Il faut cocher la case pour créer un compte.';
+        if (password.length < 10) throw 'Le mot de passe doit contenir au moins 10 caractères.';
+        const p = { pseudo, password, fingerprint: fingerprint() };
+        profiles.push(p);
+        session = { pseudo, fingerprint: p.fingerprint };
+        return session;
+    },
+    login: ({ pseudo, password, remember }) => {
+        const p = profiles.find((x) => normalize(x.pseudo) === normalize(pseudo));
+        if (!p || p.password !== password) throw 'Pseudo ou mot de passe incorrect.';
+        remembered = remember;
+        session = { pseudo: p.pseudo, fingerprint: p.fingerprint };
+        return session;
+    },
+    logout: () => { session = null; remembered = false; },
+    network_status: () => ({ state: 'connecte', dht_nodes: 214, dht_size: 9_800_000, peers: 3, firewalled: true, download_bps: 2.4 * MB, upload_bps: 430 * 1024, uptime_secs: 3725, version: '0.1.0', upnp: settings.network.upnp ? 'ouvert' : 'desactive', wanted_shares: settings.shares.length ? 1 : 0 }),
+
+    account_info: () => ({ ...session, public_key: 'c0ffee'.repeat(10) + 'beef', remembered }),
+    rename_pseudo: ({ newPseudo, password }) => {
+        const p = profiles.find((x) => x.pseudo === session.pseudo);
+        if (p.password !== password) throw 'Mot de passe actuel incorrect.';
+        commands.check_pseudo({ pseudo: newPseudo });
+        p.pseudo = newPseudo;
+        session = { ...session, pseudo: newPseudo };
+        return session;
+    },
+    change_password: ({ current, newPassword }) => {
+        const p = profiles.find((x) => x.pseudo === session.pseudo);
+        if (p.password !== current) throw 'Mot de passe actuel incorrect.';
+        p.password = newPassword;
+    },
+    set_remember: ({ enabled }) => { remembered = enabled; },
+    delete_account: ({ password }) => {
+        const i = profiles.findIndex((x) => x.pseudo === session.pseudo);
+        if (profiles[i].password !== password) throw 'Mot de passe actuel incorrect.';
+        profiles.splice(i, 1);
+        session = null;
+    },
+    // Sauvegarde du profil : l'aperçu fait semblant d'écrire et de relire le fichier.
+    backup_export: ({ accountPassword }) => {
+        const p = profiles.find((x) => x.pseudo === session.pseudo);
+        if (p.password !== accountPassword) throw 'Mot de passe actuel incorrect.';
+        return `/home/moi/veldra-mesh-${session.pseudo}.veldra`;
+    },
+    backup_pick: () => '/home/moi/veldra-mesh-Alice.veldra',
+    backup_restore: ({ password, parts }) => {
+        if (password !== 'sauvegarde-secrete') throw 'Mot de passe de la sauvegarde incorrect, ou fichier abîmé.';
+        return { pseudo: parts.account ? 'Alice' : null, settings: parts.settings, secrets: parts.secrets ? 2 : 0, display: {} };
+    },
+
+    catalogue_search: ({ query: q }) => {
+        const words = q.query.toLowerCase().split(/\s+/).filter(Boolean);
+        const base = (settings.sources.archive_org ? FICHES : []).filter((f) =>
+            words.every((w) => `${f.title} ${f.subtitle} ${f.description}`.toLowerCase().includes(w))
+            && (!q.year_min || f.year >= q.year_min) && (!q.year_max || f.year <= q.year_max));
+        const counts = Object.entries(base.reduce((acc, f) => ({ ...acc, [f.category]: (acc[f.category] ?? 0) + 1 }), {}));
+        const inCat = base.filter((f) => !q.category || f.category === q.category);
+        const genreOf = (f) => GENRES[f.id.slice(0, 2)] ?? [];
+        const genres = q.category ? Object.entries(inCat.flatMap(genreOf).reduce((acc, g) => ({ ...acc, [g]: (acc[g] ?? 0) + 1 }), {})) : [];
+        const items = inCat.filter((f) => !q.genre || genreOf(f).includes(q.genre));
+        const sorters = { titre: (a, b) => a.title.localeCompare(b.title), annee: (a, b) => b.year - a.year, taille: (a, b) => b.size_bytes - a.size_bytes };
+        if (sorters[q.sort]) items.sort(sorters[q.sort]);
+        const eps = [{ season: 3, episode: null, complete: true }, { season: 1, episode: 5, complete: false }, { season: null, episode: null, complete: true }];
+        const variants = ['1080p · MULTI · BluRay · x265', '720p · VOSTFR · WEB', '4K · VFF · WEB · HDR', null];
+        const withEp = (f, i) => ({ ...(f.category === 'serie' ? { ...f, episode: eps[i % eps.length] } : f), variant: variants[i % variants.length], genres: genreOf(f) });
+        return { total: items.length, counts, genres, items: items.slice(q.offset, q.offset + q.limit).map(withEp), suggestion: items.length === 0 && words.length ? FICHES[0].title : undefined };
+    },
+    catalogue_fiche: ({ id }) => {
+        const f = FICHES.find((x) => x.id === id);
+        const keys = { film: ['realisation', 'duree'], serie: ['saison', 'episodes'], musique: ['artiste', 'pistes'], livre: ['auteur', 'format'], document: ['format'], logiciel: ['version', 'systemes'], jeu: ['studio'], image: ['nombre'] };
+        return { ...f, work: f.category === 'serie' ? 'tv:39350' : null, detail_keys: keys[f.category] ?? [] };
+    },
+    catalogue_torrent: ({ hash }) => {
+        if (hash !== torrents[0]?.id) throw 'Aucune fiche pour ce téléchargement.';
+        return { id: FICHES[0].id };
+    },
+    catalogue_image: () => ({ image_hex: null }),
+    trailer_open: () => null,
+    catalogue_sources: () => ({
+        import: { running: false, imported: 0, last_error: null, finished_at: Math.floor(Date.now() / 1000) },
+        used_bytes: 48 * MB,
+        max_mb: 600 * 1024,
+        counts: Object.fromEntries([['archive', settings.sources.archive_org ? FICHES.length : 0], ...settings.sources.custom.map((c) => [c.id, 0])]),
+    }),
+    catalogue_import: () => ({}),
+    catalogue_enrich: () => ({}),
+    catalogue_proposals: () => [
+        { kind: 'archive', name: 'Films noirs', value: 'film_noir', category: 'film', by: ['bob', 'carla', 'dan'] },
+        { kind: 'rss', name: 'Distributions Linux', value: 'https://exemple.org/linux.xml', category: 'logiciel', by: ['eve'] },
+    ].filter((p) => !settings.sources.custom.some((c) => c.value === p.value)),
+    shares_list: () => settings.shares.map((s, i) => (i === 0
+        ? { path: s.path, status: 'preparation', total_bytes: 6.6 * GB, done_bytes: 4.3 * GB, error: null }
+        : { path: s.path, status: 'partage', info_hash: String(i).padStart(40, '0'), total_bytes: (1.1 + i * 0.7) * GB, error: null, wanted: i === 1, info: { year: 1990 + i * 3 } })),
+
+    torrents_list: () => { tick(); decorate(torrents); return torrents; },
+    torrents_health: () => ({
+        listening: true, port: settings.network.torrent_port, free_bytes: 2.3 * GB, reserve_bytes: settings.disk_reserve_gb * GB,
+        disk_low: false, max_active: settings.max_active_downloads, active: 2, queued: 1, waiting_disk: 1,
+        partial_bytes: 186 * MB, engine_bytes: 3.4 * MB,
+    }),
+    torrent_add: ({ magnet }) => {
+        const hash = /xt=urn:btih:([0-9a-f]{40})/i.exec(magnet)?.[1]?.toLowerCase();
+        if (!hash) throw "Ce n'est pas un lien magnet valide.";
+        const name = new URLSearchParams(magnet.split('?')[1]).get('dn') ?? 'Récupération des informations…';
+        if (!torrents.some((t) => t.id === hash)) torrents.unshift({ id: hash, name, state: 'metadonnees', progress: 0, downloaded_bytes: 0, uploaded_bytes: 0, total_bytes: 0, download_bps: 0, upload_bps: 0, eta_secs: null, error: null, folder: '' });
+        return { id: hash };
+    },
+    torrent_action: ({ id, action }) => {
+        const i = torrents.findIndex((t) => t.id === id);
+        if (action === 'pause') torrents[i].state = 'pause';
+        else if (action === 'reprendre') torrents[i].state = 'actif';
+        else torrents.splice(i, 1);
+        return {};
+    },
+
+    settings_get: () => settings,
+    settings_put: ({ settings: next }) => {
+        settings = { ...next, cache_limit_mb: Math.min(600 * 1024, Math.max(400, next.cache_limit_mb)) };
+        return settings;
+    },
+    fullscreen_mode: () => null,
+    fullscreen_leave: () => null,
+    pick_folder: () => '/home/alice/Vidéos',
+    pick_torrent_file: () => '/home/alice/Téléchargements/Vidéos.torrent',
+    shares_torrents: ({ path }) => (path.endsWith('Vidéos') ? ['/home/alice/Téléchargements/Vidéos.torrent'] : []),
+    open_folder: () => null,
+    open_wireguard_download: () => null,
+    set_autostart: () => null,
+    service_restart: () => ({}),
+    firewall_state: () => ({ kind: 'ufw', active: true }),
+    firewall_allow: () => null,
+    interface_get: () => interfacePrefs,
+    calendar_month: ({ month, sources }) => {
+        const d = (n) => `${month}-${String(n).padStart(2, '0')}`;
+        const all = [
+            { source: 'tmdb', kind: 'film', date: d(3), title: 'Le Grand Voyage', detail: '' },
+            { source: 'tmdb', kind: 'film', date: d(17), title: 'Nuit polaire', detail: '' },
+            { source: 'tvmaze', kind: 'serie', date: d(5), title: 'Lupin', detail: 'S04' },
+            { source: 'tvmaze', kind: 'serie', date: d(17), title: 'Les Rivières', detail: 'S01' },
+            { source: 'igdb', kind: 'jeu', date: d(10), title: 'Horizon Nord', detail: 'PC, PS5' },
+            { source: 'musicbrainz', kind: 'musique', date: d(12), title: 'Lumières', detail: 'Artiste libre' },
+        ];
+        return {
+            events: calendarEvents.filter((e) => e.date.startsWith(month)),
+            releases: all.filter((r) => sources.split(',').includes(r.source)),
+            loading: [],
+            errors: sources.includes('igdb') ? { igdb: 'clés IGDB absentes' } : {},
+        };
+    },
+    weather: ({ city }) => ({
+        place: { name: city, region: 'Île-de-France', country: 'France' },
+        current: { temperature_2m: 7.4, apparent_temperature: 4.9, relative_humidity_2m: 81, weather_code: 3, wind_speed_10m: 14, is_day: 1 },
+        daily: {
+            time: [...Array(7)].map((_, i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10)),
+            weather_code: [3, 61, 2, 0, 71, 80, 1], temperature_2m_max: [8, 9, 7, 6, 3, 8, 10], temperature_2m_min: [3, 5, 2, 0, -2, 4, 5],
+            precipitation_probability_max: [20, 80, 10, 0, 60, 70, 5],
+        },
+    }),
+    update_pending: () => ({ pending: true, current: 1, installed: 2 }),
+    update_restart: () => location.reload(),
+    pick_file: () => '/home/demo/Vidéos/Mon court métrage.mkv',
+    maker_start: () => ({ running: true, done_bytes: 0, total_bytes: 700 * MB, result: null, error: null }),
+    maker_status: () => ({ running: false, done_bytes: 700 * MB, total_bytes: 700 * MB, error: null, result: {
+        name: 'Mon court métrage.mkv', file: '/home/demo/Téléchargements/Torrents créés/Mon court métrage.mkv.torrent', folder: '/home/demo/Téléchargements/Torrents créés',
+        hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', size: 700 * MB, magnet: 'magnet:?xt=urn:btih:a1b2c3d4e5f60718293a4b5c6d7e8f9012345678&dn=Mon%20court%20m%C3%A9trage.mkv',
+    } }),
+    calendar_save: ({ event }) => {
+        const saved = { ...event, id: event.id || Math.random().toString(16).slice(2) };
+        calendarEvents = [...calendarEvents.filter((e) => e.id !== saved.id), saved];
+        return saved;
+    },
+    calendar_delete: ({ id }) => { calendarEvents = calendarEvents.filter((e) => e.id !== id); return { ok: true }; },
+    scan_status: () => {
+        const now = Math.floor(Date.now() / 1000);
+        const sc = (id, o) => ({ id, running: false, available: true, started_at: now - 600, finished_at: now - 60, seen: 0, updated: 0, current: '', error: '', ...o });
+        return {
+            import: { running: false, imported: 1268, last_error: null, finished_at: now - 3600 },
+            sync: { next: now + 200, peers: 2 },
+            scanners: [
+                sc('tmdb', { running: true, seen: 412, updated: 287, current: 'NCIS S03 FRENCH 1080p' }),
+                sc('tvmaze', { seen: 96, updated: 41 }),
+                sc('musicbrainz', { seen: 38, updated: 30 }),
+                sc('openlibrary', { seen: 12, updated: 9 }),
+                sc('igdb', { available: false }),
+            ],
+            categories: [
+                { category: 'film', total: 1847, with_image: 631, with_description: 640, waiting: 980 },
+                { category: 'serie', total: 1430, with_image: 257, with_description: 262, waiting: 1100 },
+                { category: 'musique', total: 210, with_image: 120, with_description: 15, waiting: 40 },
+                { category: 'livre', total: 64, with_image: 40, with_description: 38, waiting: 10 },
+                { category: 'jeu', total: 22, with_image: 0, with_description: 0, waiting: 22 },
+            ],
+        };
+    },
+    maj_status: () => ({ ...maj, app_build: 1764868800 }),
+    maj_notes_get: () => ({ notes: 'Catalogue : mode Vitrine' }),
+    maj_notes_set: ({ notes }) => ({ notes }),
+    maj_check: () => maj,
+    maj_set_creator: () => Object.assign(maj, { creator: true, state: 'publiee', message: 'Version 3614893 publiée.' }),
+    maj_forget_creator: () => Object.assign(maj, { creator: false }),
+    maj_publish: () => maj,
+    app_restart: () => null,
+    interface_set: ({ prefs }) => { interfacePrefs = prefs; return prefs; },
+    api_keys: () => ['tmdb', 'acoustid', 'igdb_client_id', 'igdb_client_secret', 'google_books'].map((id) => ({ id, hint: keys[id]?.slice(-4) ?? null })),
+    api_key_set: ({ id, value }) => { if (value) keys[id] = value; else delete keys[id]; },
+    api_key_test: ({ id }) => (keys[id] ?? '').length >= 16,
+    key_helper_open: () => {
+        throw new Error('Fenêtre TMDB : disponible dans l\'application seulement.');
+    },
+
+    messaging_heartbeat: () => ({ room: chatRoomOf(), me: ME }),
+    mesh_relays: () => ({ relais: ['3fa94c0b1d2e7a65', 'c41e07b9a2d35f18'] }),
+    messaging_people: () => PEOPLE.map((p) => ({ ...p, room: chatRoomOf(), local: false })),
+    chat_messages: () => ({ room: chatRoomOf(), messages: chat }),
+    chat_send: ({ text, replyTo, attachment }) => {
+        const m = { ...message(ME, session?.pseudo ?? 'moi', text, replyTo), attachment: fakeAttachment(attachment) };
+        chat.push(m);
+        setTimeout(() => chat.push(message(PEOPLE[0].user, PEOPLE[0].pseudo, 'Bien reçu !', m.id)), 1500);
+        return m;
+    },
+    direct_messages: ({ after }) => ({ me: ME, last: direct.length, messages: direct.filter((m) => m.row > after) }),
+    vpn_status: () => ({ state: settings.network?.vpn_interface ? 'actif' : 'aucun', interface: settings.network?.vpn_interface ?? '', detected: true, cards: [{ name: 'wg0', vpn: true }, { name: 'enp3s0', vpn: false }, { name: 'wlan0', vpn: false }], tunnels: wgTunnels, wireguard: true, wireguard_missing: false }),
+    vpn_wireguard_import: () => { const tunnel = { interface: `vwg-fr-${wgTunnels.length + 12}`, endpoint: 'fr-12.protonvpn.net', active: false }; wgTunnels.push(tunnel); return tunnel; },
+    vpn_wireguard_remove: ({ name }) => { wgTunnels = wgTunnels.filter((x) => x.interface !== name); return {}; },
+    creator_write: () => ({}),
+    creator_inbox: () => ({ creator: true, notes: [{ id: 'a', text: 'Le filtre 4K ne trouve rien dans les séries.', images: [], version: '20261204', at: Math.floor(Date.now() / 1000) - 3600 }] }),
+    direct_send: ({ to, text, replyTo, attachment }) => {
+        const m = { ...message(ME, session?.pseudo ?? 'moi', text, replyTo), attachment: fakeAttachment(attachment), to, row: direct.length + 1 };
+        direct.push(m);
+        const who = PEOPLE.find((p) => p.user === to);
+        if (who?.online) {
+            setTimeout(() => direct.push({ ...message(to, who.pseudo, 'Merci, je regarde ça.', null), to: ME, row: direct.length + 1 }), 2000);
+        }
+        return m;
+    },
+};
+
+const fakeAttachment = (a) => (a ? {
+    kind: a.mime.startsWith('image/') ? 'image' : 'torrent', mime: a.mime,
+    name: a.mime.startsWith('image/') ? a.name : `${a.name.replace(/\.torrent$/i, '')}.torrent`,
+    size: Math.floor(a.data.length * 0.75), sha256: '0'.repeat(64), data: a.data,
+} : null);
+commands.torrent_preview = ({ data }) => {
+    if (!atob(data).startsWith('d')) throw 'Ce fichier .torrent est illisible.';
+    return { name: 'Big Buck Bunny', size: 276 * MB, files: 3, hash: 'dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c', magnet: 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c' };
+};
+
+// Messagerie factice : deux personnes en ligne, une hors ligne.
+const ME = 'e1'.repeat(32);
+const PEOPLE = [
+    { user: '5a7b'.repeat(16), pseudo: 'Margaux', online: true },
+    { user: '91c4'.repeat(16), pseudo: 'Tom_42', online: true },
+    { user: '3e08'.repeat(16), pseudo: 'lucie.b', online: false },
+];
+const chatRoomOf = () => (interfacePrefs.locale ?? 'fr').split('-')[0];
+const nowSecs = () => Math.floor(Date.now() / 1000);
+const randomId = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+const message = (from, pseudo, text, replyTo, ago = 0) => ({ id: randomId(), from, pseudo, text, sent_at: nowSecs() - ago, reply_to: replyTo ?? null });
+const chat = [
+    message(PEOPLE[1].user, 'Tom_42', 'Salut tout le monde ! Quelqu’un a déjà essayé la collection Prelinger ?', null, 1800),
+    message(PEOPLE[0].user, 'Margaux', 'Oui, il y a de vraies pépites. Je partage aussi des concerts libres.', null, 1500),
+    message(PEOPLE[0].user, 'Margaux', 'Regardez dans Musique > Concerts.', null, 1440),
+];
+chat.push(message(PEOPLE[1].user, 'Tom_42', 'Merci, je télécharge ça ce soir.', chat[1].id, 600));
+const direct = [
+    { ...message(PEOPLE[0].user, 'Margaux', 'Coucou ! Tu peux remettre en partage le concert de jeudi ?', null, 3600), to: ME, row: 1 },
+];
+
+decorate(torrents);
+Object.assign(commands, mediaCommands(torrents));
+
+export const previewBackend = {
+    mediaUrl: (id, index) => mediaUrl(torrents, id, index),
+    async call(command, args) {
+        await new Promise((r) => setTimeout(r, 120));
+        return commands[command](args);
+    },
+};

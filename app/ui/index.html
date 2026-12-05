@@ -1,0 +1,1342 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Veldra Mesh</title>
+    <link rel="stylesheet" href="css/tokens.css">
+    <link rel="stylesheet" href="css/base.css">
+    <link rel="stylesheet" href="css/components.css">
+    <link rel="stylesheet" href="css/auth.css">
+    <link rel="stylesheet" href="css/layout.css">
+    <link rel="stylesheet" href="css/catalogue.css">
+    <link rel="stylesheet" href="css/catalogue-filters.css">
+    <link rel="stylesheet" href="css/catalogue-showcase.css">
+    <link rel="stylesheet" href="css/shares.css">
+    <link rel="stylesheet" href="css/settings.css">
+    <link rel="stylesheet" href="css/talk.css">
+    <link rel="stylesheet" href="css/desktop.css">
+    <link rel="stylesheet" href="css/desktop-prefs.css">
+    <link rel="stylesheet" href="css/home.css">
+    <link rel="stylesheet" href="css/scan.css">
+    <link rel="stylesheet" href="css/calendar.css">
+    <link rel="stylesheet" href="css/desktop-apps.css">
+    <link rel="stylesheet" href="css/tools.css">
+    <link rel="stylesheet" href="css/boutique.css">
+    <link rel="stylesheet" href="css/downloads-media.css">
+    <link rel="stylesheet" href="css/notifications.css">
+    <link rel="stylesheet" href="css/follow-apps.css">
+    <link rel="stylesheet" href="css/series.css">
+    <link rel="stylesheet" href="css/series-detail.css">
+    <link rel="stylesheet" href="css/wishes.css">
+    <link rel="stylesheet" href="css/plugins.css">
+    <link rel="stylesheet" href="css/mesh.css">
+    <link rel="stylesheet" href="css/serveur.css">
+    <script type="module" src="js/app.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M8.5 3.5 12 5.5v4l-3.5 2L5 9.5v-4z" class="logo-a"/><path d="M15.5 3.5 19 5.5v4l-3.5 2-3.5-2v-4z" class="logo-b"/><path d="M12 11.5l3.5 2v4l-3.5 2-3.5-2v-4z" class="logo-c"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9m-4.5 4.5L12 9l4.5 4.5M5 4.5h14"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><path d="M3.5 6h17v12h-17z"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5.5 10.5h13v10h-13z"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 6 4 12l6 6"/><path d="M4.5 12H14a6 6 0 0 1 6 6v1"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m4 12 16-8-6 17-3-7z"/><path d="m11 14 9-10"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M19 11.5 12 18.5a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.2 4.2l-7.4 7.4a1.5 1.5 0 0 1-2.1-2.1l6.7-6.7"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5m0 12v2.5M3.5 12h2.5m12 0h2.5M6 6l1.8 1.8m8.4 8.4L18 18M6 18l1.8-1.8m8.4-8.4L18 6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4.5H5.5v15H14m-3-7.5h9.5m-3.5-3.5L20.5 12 17 15.5"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2"/><circle cx="5" cy="17.5" r="2"/><circle cx="19" cy="17.5" r="2"/><path d="M11 7.3 6 15.7m7-8.4 5 8.4M7 17.5h10"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5"/><circle cx="17" cy="8" r="2.3"/><path d="M16 13.2c2.3 0 4 1.3 4.5 4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8m-3 3 2.5 2.5m-5-.5 2 2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.3 3.5 5.2 3.5 8.5s-1 6.2-3.5 8.5c-2.5-2.3-3.5-5.2-3.5-8.5s1-6.2 3.5-8.5z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.5v13m6-13v13"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5v14l11-7z"/></symbol>
+    <symbol id="i-cast" viewBox="0 0 24 24"><path d="M3.5 8V6.5a1.5 1.5 0 0 1 1.5-1.5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19h-5"/><path d="M3.5 11.5a7.5 7.5 0 0 1 7.5 7.5M3.5 15a4 4 0 0 1 4 4"/><circle cx="4" cy="18.5" r=".6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 7V4.5h4V7m-7.5 0 1 12.5h9l1-12.5"/></symbol>
+    <symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8.5h14l-1 11.5H6z"/><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 1.8-1 1.2-2-.7-1.2 0-2.5 1.4-2.5h2.2a3.7 3.7 0 0 0 3.7-3.7c0-4.9-3.8-8.8-8.5-8.8z"/><circle cx="8" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4m7-4v4"/></symbol>
+    <symbol id="i-calculator" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="1.5"/><path d="M8 7.5h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M9 21h6M8.5 2.5 12 6l3.5-3.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5v-3a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5zM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/></symbol>
+    <symbol id="i-wish" viewBox="0 0 24 24"><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.8 2.8M15.2 15.2 18 18M6 18l2.8-2.8M15.2 8.8 18 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M7.5 7.25h.01M7.5 16.75h.01M11 7.25h5.5M11 16.75h5.5"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6-1A4.5 4.5 0 0 0 7 18.5z"/></symbol>
+    <symbol id="i-mine" viewBox="0 0 24 24"><circle cx="12" cy="13" r="6"/><path d="M12 3.5V7m0 12v1.5M3.5 13H6m12 0h2.5M6 7l1.8 1.8m8.4 0L18 7"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4.5h4v7a2 2 0 0 0 4 0v-7h4v7a6 6 0 0 1-12 0z"/><path d="M6 8h4m4 0h4"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="m12 3.5 8 4.5v8l-8 4.5-8-4.5V8z"/><path d="m4 8 8 4.5L20 8M12 12.5v8"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16a7.5 7.5 0 1 1 15 0"/><path d="m12 16 3.5-4.5"/></symbol>
+    <symbol id="i-view-posters" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="7" rx="1"/><rect x="14" y="4" width="6" height="7" rx="1"/><rect x="4" y="13" width="6" height="7" rx="1"/><rect x="14" y="13" width="6" height="7" rx="1"/></symbol>
+    <symbol id="i-view-large" viewBox="0 0 24 24"><rect x="4" y="3" width="7" height="18" rx="1"/><rect x="13" y="3" width="7" height="18" rx="1"/></symbol>
+    <symbol id="i-view-wall" viewBox="0 0 24 24"><path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/></symbol>
+    <symbol id="i-view-showcase" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="9" rx="1"/><rect x="3" y="15" width="5" height="6" rx="1"/><rect x="10" y="15" width="5" height="6" rx="1"/><path d="M17 15h4v6h-4"/></symbol>
+    <symbol id="i-view-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></symbol>
+    <symbol id="i-view-details" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="7" rx="1"/><rect x="3" y="13" width="6" height="7" rx="1"/><path d="M12 6h9M12 9h6M12 15h9M12 18h6"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+    <symbol id="i-cat-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7.5 5v14m9-14v14M3.5 9.5h4m-4 5h4m9-5h4m-4 5h4"/></symbol>
+    <symbol id="i-cat-serie" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11.5" rx="1.5"/><path d="m9 3 3 3.5L15 3M8 21h8"/></symbol>
+    <symbol id="i-cat-musique" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
+    <symbol id="i-cat-livre" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7.5 4.5 4.5 5v13c3-.5 5.5 0 7.5 1.5 2-1.5 4.5-2 7.5-1.5V5c-3-.5-5.5 0-7.5 1.5zm0 0v13"/></symbol>
+    <symbol id="i-cat-document" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6m-6 3.5h6"/></symbol>
+    <symbol id="i-cat-logiciel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 8.5h17M8 12.5l-2 2 2 2m4-4 2 2-2 2"/></symbol>
+    <symbol id="i-cat-jeu" viewBox="0 0 24 24"><path d="M7 8.5h10a4 4 0 0 1 4 4.5l-.6 3.5a2 2 0 0 1-3.5.9L15.5 16h-7l-1.4 1.4a2 2 0 0 1-3.5-.9L3 13a4 4 0 0 1 4-4.5z"/><path d="M8 11.5v3m-1.5-1.5h3m5.5-1h.01m1.5 2h.01"/></symbol>
+    <symbol id="i-cat-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="9.5" r="1.5"/><path d="m3.5 17 5-5 4 4 2.5-2.5 5 5"/></symbol>
+    <symbol id="i-cat-autre" viewBox="0 0 24 24"><path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4z"/><path d="m4 7.5 8 4 8-4M12 11.5v9"/></symbol>
+</svg>
+
+<!-- Écran d'accueil : région et langue, inscription et connexion -->
+<main class="auth" id="auth" hidden>
+    <section class="auth__hero">
+        <div class="brand brand--large">
+            <svg class="brand__mark"><use href="#i-logo"/></svg>
+            <span class="brand__name">Veldra Mesh</span>
+        </div>
+        <h1 class="auth__title" data-i18n="auth.title">Le partage de fichiers, de pair à pair, sans serveur.</h1>
+        <ul class="auth__points">
+            <li><svg class="icon"><use href="#i-key"/></svg><span data-i18n="auth.point1">Votre compte reste sur ce PC : pas d'e-mail, pas de serveur.</span></li>
+            <li><svg class="icon"><use href="#i-network"/></svg><span data-i18n="auth.point2">Les fiches circulent par le réseau DHT, signées par leur auteur.</span></li>
+            <li><svg class="icon"><use href="#i-download"/></svg><span data-i18n="auth.point3">Les fichiers se téléchargent en torrent, directement dans Veldra Mesh.</span></li>
+        </ul>
+    </section>
+
+    <section class="auth__panel card card--raised">
+        <button class="region-tab" type="button" data-region-tab aria-selected="false">
+            <svg class="icon icon--sm"><use href="#i-globe"/></svg>
+            <span data-i18n="region.tab">Région et langue</span>
+            <span class="region-tab__value" data-region-value></span>
+        </button>
+
+        <div class="region" data-region-panel hidden>
+            <h2 data-i18n="region.title">Choisissez votre continent</h2>
+            <p class="region__intro" data-i18n="region.intro">La langue de l'interface et votre salon de discussion en dépendent. Vous pourrez changer plus tard dans les réglages.</p>
+            <div class="continents" data-continents></div>
+        </div>
+
+        <div data-auth-forms>
+            <div class="tabs" role="tablist">
+                <button class="tabs__tab" role="tab" id="tab-login" aria-controls="form-login" data-auth-tab="login" data-i18n="auth.login">Connexion</button>
+                <button class="tabs__tab" role="tab" id="tab-register" aria-controls="form-register" data-auth-tab="register" data-i18n="auth.register">Créer un compte</button>
+                <span class="tabs__indicator" aria-hidden="true"></span>
+            </div>
+
+            <form class="form" id="form-login" role="tabpanel" aria-labelledby="tab-login" novalidate>
+                <label class="field">
+                    <span class="field__label" data-i18n="field.pseudo">Pseudo</span>
+                    <input class="input" name="pseudo" list="known-profiles" autocomplete="username" required>
+                    <datalist id="known-profiles"></datalist>
+                </label>
+                <label class="field">
+                    <span class="field__label" data-i18n="field.password">Mot de passe</span>
+                    <input class="input" name="password" type="password" autocomplete="current-password" required>
+                </label>
+                <label class="check">
+                    <input type="checkbox" name="remember">
+                    <span data-i18n="auth.remember">Se souvenir de moi</span>
+                </label>
+                <p class="alert alert--danger" data-form-error hidden></p>
+                <button class="btn btn--primary btn--block" type="submit" data-i18n="auth.loginButton">Se connecter</button>
+                <p class="form__hint"><span data-i18n="auth.noAccount">Pas encore de compte sur ce PC ?</span> <button type="button" class="link" data-auth-tab="register" data-i18n="auth.register">Créer un compte</button></p>
+                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button></p>
+            </form>
+
+            <form class="form" id="form-register" role="tabpanel" aria-labelledby="tab-register" novalidate hidden>
+                <label class="field">
+                    <span class="field__label" data-i18n="field.pseudo">Pseudo</span>
+                    <input class="input" name="pseudo" autocomplete="username" maxlength="24" required>
+                    <span class="field__help" data-pseudo-help data-i18n="auth.pseudoHelp">3 à 24 caractères : lettres, chiffres, _ - .</span>
+                </label>
+                <label class="field">
+                    <span class="field__label" data-i18n="field.password">Mot de passe</span>
+                    <input class="input" name="password" type="password" autocomplete="new-password" required>
+                    <span class="meter" aria-hidden="true"><span class="meter__bar" data-strength></span></span>
+                    <span class="field__help" data-password-help data-i18n="auth.passwordHelp">10 caractères minimum. Il chiffre votre clé : il est impossible à récupérer en cas d'oubli.</span>
+                </label>
+                <label class="field">
+                    <span class="field__label" data-i18n="field.confirm">Confirmer le mot de passe</span>
+                    <input class="input" name="confirm" type="password" autocomplete="new-password" required>
+                    <span class="field__help" data-confirm-help></span>
+                </label>
+                <label class="check">
+                    <input type="checkbox" name="terms">
+                    <span data-i18n="auth.terms">Je prends connaissance que je suis responsable de mes partages.</span>
+                </label>
+                <p class="alert alert--danger" data-form-error hidden></p>
+                <button class="btn btn--primary btn--block" type="submit" data-i18n="auth.registerButton">Créer mon compte</button>
+                <p class="form__hint"><span data-i18n="backup.newPc">Vous changez de PC ?</span> <button type="button" class="link" data-backup-open data-i18n="backup.restoreLink">Restaurer une sauvegarde</button></p>
+            </form>
+        </div>
+    </section>
+</main>
+
+<dialog class="modal" id="language-dialog" aria-labelledby="language-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="language-title" data-i18n="region.languageTitle">Choisissez votre langue</h2>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal__body">
+        <ul class="languages" data-languages></ul>
+        <p class="muted" data-i18n="region.chatNote">Les discussions sont regroupées par langue : par exemple, francophones de France et du Canada ensemble, anglophones du Royaume-Uni et des États-Unis ensemble.</p>
+    </div>
+</dialog>
+
+<!-- Application -->
+<div class="shell" id="shell" hidden>
+    <aside class="sidebar" aria-label="Navigation">
+        <div class="sidebar__head">
+            <div class="brand">
+                <svg class="brand__mark"><use href="#i-logo"/></svg>
+                <span class="brand__name">Veldra Mesh</span>
+            </div>
+            <button class="icon-btn sidebar__collapse" data-toggle="sidebar" data-i18n-title="nav.collapse" aria-label="Réduire le menu" title="Réduire le menu">
+                <svg class="icon"><use href="#i-chevron"/></svg>
+            </button>
+        </div>
+        <nav class="sidebar__nav">
+            <p class="sidebar__section" data-i18n="nav.discover">Découvrir</p>
+            <a class="sidebar__link" href="#accueil" data-view-link="accueil"><svg class="icon"><use href="#i-home"/></svg><span class="sidebar__text" data-i18n="nav.home">Accueil</span></a>
+            <a class="sidebar__link" href="#catalogue" data-view-link="catalogue"><svg class="icon"><use href="#i-grid"/></svg><span class="sidebar__text" data-i18n="nav.catalogue">Catalogue</span></a>
+            <a class="sidebar__link" href="#demandes" data-view-link="demandes"><svg class="icon"><use href="#i-wish"/></svg><span class="sidebar__text" data-i18n="nav.wishes">Demandes</span><span class="badge sidebar__badge" data-wish-badge hidden></span></a>
+            <a class="sidebar__link" href="#chaines" data-view-link="chaines"><svg class="icon"><use href="#i-star"/></svg><span class="sidebar__text" data-i18n="nav.channels">Chaînes suivies</span></a>
+            <a class="sidebar__link" href="#maillage" data-view-link="maillage"><svg class="icon"><use href="#i-network"/></svg><span class="sidebar__text" data-i18n="nav.mesh">Maillage</span></a>
+            <p class="sidebar__section" data-i18n="nav.myFiles">Mes fichiers</p>
+            <a class="sidebar__link" href="#partages" data-view-link="partages"><svg class="icon"><use href="#i-folder"/></svg><span class="sidebar__text" data-i18n="nav.shares">Mes partages</span><span class="badge badge--warning sidebar__badge" data-shares-badge hidden></span></a>
+            <a class="sidebar__link" href="#telechargements" data-view-link="telechargements"><svg class="icon"><use href="#i-download"/></svg><span class="sidebar__text" data-i18n="nav.downloads">Téléchargements</span><span class="badge sidebar__badge" data-dl-badge hidden></span></a>
+            <p class="sidebar__section" data-i18n="nav.community">Communauté</p>
+            <a class="sidebar__link" href="#chat" data-view-link="chat"><svg class="icon"><use href="#i-chat"/></svg><span class="sidebar__text" data-i18n="nav.chat">Chat</span><span class="badge sidebar__badge" data-chat-badge hidden></span></a>
+            <a class="sidebar__link" href="#messages" data-view-link="messages"><svg class="icon"><use href="#i-mail"/></svg><span class="sidebar__text" data-i18n="nav.messages">Messages</span><span class="badge sidebar__badge" data-dm-badge hidden></span></a>
+        </nav>
+        <div class="sidebar__foot">
+            <a class="sidebar__link" href="#reglages" data-view-link="reglages"><svg class="icon"><use href="#i-settings"/></svg><span class="sidebar__text" data-i18n="nav.settings">Réglages</span></a>
+        </div>
+    </aside>
+
+    <div class="workspace">
+        <header class="topbar">
+            <label class="search">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input class="search__input" type="search" data-search data-i18n-placeholder="search.placeholder" placeholder="Rechercher un film, un album, un livre…" aria-label="Rechercher">
+                <kbd class="kbd">Ctrl K</kbd>
+            </label>
+            <div class="account">
+                <button class="btn btn--ghost btn--sm activity-open" type="button" data-open-activity><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="net.title">Réseau et activité</span></button>
+                <span class="avatar" data-avatar aria-hidden="true"></span>
+                <span class="account__name"><strong data-pseudo></strong><span class="account__fp" data-fingerprint></span></span>
+                <button class="icon-btn" data-action="logout" data-i18n-title="account.logout" aria-label="Se déconnecter" title="Se déconnecter">
+                    <svg class="icon"><use href="#i-logout"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <div class="update-banner" data-update-banner hidden>
+            <svg class="icon icon--sm"><use href="#i-refresh"/></svg>
+            <span data-i18n="maj.banner">Une nouvelle version est installée. Redémarrez pour en profiter.</span>
+            <button class="btn btn--primary btn--sm" type="button" data-update-restart data-i18n="maj.restart">Redémarrer</button>
+        </div>
+
+        <main class="content" id="content">
+            <section class="view home" data-view="accueil">
+                <div class="os" data-os>
+                    <canvas class="os__live" data-os-live aria-hidden="true" hidden></canvas>
+                    <div class="os__desktop" data-os-desktop>
+                        <div class="os__icons" data-os-icons></div>
+                        <div class="os-clock" data-os-clock>
+                            <span class="os-clock__time" data-os-time></span>
+                            <span class="os-clock__date" data-os-date></span>
+                            <button class="btn btn--ghost btn--sm os-clock__custom" type="button" data-os-customize><svg class="icon icon--sm"><use href="#i-palette"/></svg><span data-i18n="home.customize">Personnaliser</span></button>
+                        </div>
+                        <div class="os__windows" data-os-windows></div>
+                        <div class="os-menu" data-os-menu role="menu" hidden></div>
+                    </div>
+                    <div class="os-start" data-os-start hidden>
+                        <input class="input os-start__search" type="search" data-os-start-search data-i18n-placeholder="home.startSearch" placeholder="Rechercher une application…" aria-label="Rechercher une application">
+                        <div class="os-start__apps" data-os-start-apps></div>
+                    </div>
+                    <div class="os-notifs" data-os-notifs role="dialog" data-i18n-title="notif.title" aria-label="Notifications" hidden></div>
+                    <footer class="os-taskbar">
+                        <button class="os-taskbar__start" type="button" data-os-start-button data-i18n-title="home.start" title="Démarrer" aria-label="Démarrer"><svg class="icon"><use href="#i-logo"/></svg></button>
+                        <div class="os-taskbar__tasks" data-os-tasks></div>
+                        <div class="os-tray">
+                            <span class="os-tray__net" data-os-net></span>
+                            <span class="os-tray__speed" data-os-speed></span>
+                            <button class="os-tray__bell" type="button" data-os-bell data-i18n-title="notif.title" title="Notifications" aria-label="Notifications" aria-expanded="false"><svg class="icon icon--sm"><use href="#i-bell"/></svg><span class="os-tray__count" data-os-bell-count hidden></span></button>
+                        </div>
+                    </footer>
+                </div>
+            </section>
+
+            <section class="view" data-view="catalogue" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.catalogue">Catalogue</h1>
+                        <p class="view-head__sub" data-cat-summary></p>
+                    </div>
+                    <div class="cat-tools">
+                    <div class="view-modes" role="radiogroup" data-cat-modes data-i18n-title="cat.viewModes" title="Affichage">
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="affiches" data-i18n-title="cat.mode.affiches" title="Affiches"><svg class="icon icon--sm"><use href="#i-view-posters"/></svg></button>
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="grandes" data-i18n-title="cat.mode.grandes" title="Grandes affiches"><svg class="icon icon--sm"><use href="#i-view-large"/></svg></button>
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="vitrine" data-i18n-title="cat.mode.vitrine" title="Vitrine"><svg class="icon icon--sm"><use href="#i-view-showcase"/></svg></button>
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="mur" data-i18n-title="cat.mode.mur" title="Mur d'affiches"><svg class="icon icon--sm"><use href="#i-view-wall"/></svg></button>
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="liste" data-i18n-title="cat.mode.liste" title="Liste"><svg class="icon icon--sm"><use href="#i-view-list"/></svg></button>
+                        <button class="view-modes__btn" type="button" role="radio" data-mode="details" data-i18n-title="cat.mode.details" title="Fiches détaillées"><svg class="icon icon--sm"><use href="#i-view-details"/></svg></button>
+                    </div>
+                    <div class="filter-pop" data-filter-pop>
+                    <button class="btn btn--ghost btn--sm filter-pop__toggle" type="button" data-filter-toggle aria-expanded="false" aria-controls="cat-filters"><svg class="icon icon--sm"><use href="#i-filter"/></svg><span data-i18n="cat.filters">Filtres</span><span class="filter-pop__count" data-filter-count hidden></span></button>
+                    <form class="fpanel filter-pop__panel" id="cat-filters" data-cat-filters hidden></form>
+                    </div>
+                    </div>
+                </div>
+                <div class="scan-strip-wrap" data-scan-wrap hidden>
+                    <button class="scan-strip" type="button" data-scan-strip data-i18n-title="scan.strip.title" title="Voir le détail des scans"></button>
+                    <button class="icon-btn scan-strip__close" type="button" data-scan-close data-i18n-title="scan.strip.close" title="Masquer ce bandeau" aria-label="Masquer ce bandeau" aria-expanded="false"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                    <div class="scan-snooze" data-scan-snooze role="menu" hidden></div>
+                </div>
+                <div class="chips" role="toolbar" data-cat-chips></div>
+                <div class="chips chips--sub" role="toolbar" data-cat-genres hidden></div>
+                <div class="posters" data-cat-grid></div>
+                <div class="showcase" data-cat-showcase hidden></div>
+                <div class="empty card" data-cat-empty hidden>
+                    <svg class="icon empty__icon"><use href="#i-grid"/></svg>
+                    <h2 data-i18n="cat.emptyTitle">Aucune fiche</h2>
+                    <p data-i18n="cat.emptyText">Rien ne correspond pour l'instant. Essayez une autre catégorie ou d'autres mots.</p>
+                    <button class="btn btn--primary btn--sm" type="button" data-cat-suggest hidden></button>
+                </div>
+                <button class="btn btn--ghost load-more" type="button" data-cat-more hidden data-i18n="cat.more">Charger plus</button>
+            </section>
+
+
+            <section class="view" data-view="demandes" hidden>
+                <div class="view-head">
+                    <div class="view-head__lead">
+                        <h1 class="view-head__title" data-i18n="nav.wishes">Demandes</h1>
+                        <button class="btn btn--primary btn--sm" type="button" data-wish-new><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="wish.new">Faire une demande</span></button>
+                    </div>
+                    <p class="view-head__sub" data-i18n="wish.sub">Les films et séries que les utilisateurs de Veldra Mesh aimeraient trouver. Vous l'avez ? Partagez-le : le demandeur sera prévenu.</p>
+                </div>
+                <div class="chips" role="toolbar" data-wish-tabs>
+                    <button class="chip" type="button" data-tab="toutes" aria-pressed="true" data-i18n="wish.tab.all">Toutes</button>
+                    <button class="chip" type="button" data-tab="miennes" aria-pressed="false" data-i18n="wish.tab.mine">Mes demandes</button>
+                    <button class="chip" type="button" data-tab="disponibles" aria-pressed="false" data-i18n="wish.tab.available">Disponibles</button>
+                </div>
+                <div class="wish-grid" data-wish-list></div>
+                <div class="empty card" data-wish-empty hidden>
+                    <svg class="icon empty__icon"><use href="#i-wish"/></svg>
+                    <h2 data-i18n="wish.emptyTitle">Aucune demande</h2>
+                    <p data-i18n="wish.emptyText">Vous cherchez un film ou une série introuvable ? Faites une demande : elle passera d'un Veldra à l'autre.</p>
+                </div>
+            </section>
+
+            <section class="view" data-view="chaines" hidden><div class="empty card"><svg class="icon empty__icon"><use href="#i-star"/></svg><h2 data-i18n="channels.title">Aucune chaîne suivie</h2><p data-i18n="channels.text">Suivez des publieurs de confiance pour voir leurs nouveautés en premier.</p></div></section>
+            <section class="view mesh-view" data-view="maillage" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title"><span data-i18n="nav.mesh">Maillage</span> <span class="badge badge--muted" data-mesh-count>0</span></h1>
+                        <p class="view-head__sub" data-i18n="mesh.sub">Chaque point est un Veldra connecté en ce moment, sans pseudo ni adresse. Attrapez un point avec la souris pour l'emmener ailleurs.</p>
+                    </div>
+                    <ul class="mesh-legend">
+                        <li><span class="mesh-legend__dot mesh-legend__dot--me"></span><span data-i18n="mesh.you">Vous</span></li>
+                        <li><span class="mesh-legend__dot"></span><span data-i18n="mesh.peer">Veldra connecté</span></li>
+                        <li><span class="mesh-legend__dot mesh-legend__dot--relay"></span><span data-i18n="mesh.relay">Relais (serveur)</span></li>
+                    </ul>
+                </div>
+                <div class="mesh-box card" data-mesh-box>
+                    <canvas class="mesh-canvas" data-mesh-canvas role="img" data-i18n-title="mesh.canvas" title="Toile des Veldra connectés"></canvas>
+                    <p class="mesh-alone" data-mesh-alone data-i18n="mesh.alone" hidden>Personne d'autre n'est connecté pour l'instant. Les autres apparaîtront ici dès qu'ils arrivent.</p>
+                </div>
+            </section>
+            <section class="view" data-view="partages" hidden>
+                <div class="view-head">
+                    <div class="view-head__lead">
+                        <h1 class="view-head__title" data-i18n="nav.shares">Mes partages</h1>
+                        <button class="btn btn--primary btn--sm" type="button" data-share-add><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="shares.add">Ajouter un partage</span></button>
+                    </div>
+                    <p class="view-head__sub" data-shares-summary></p>
+                </div>
+                <div class="shares-tabs chips" role="tablist" data-shares-tabs>
+                    <button class="chip" type="button" role="tab" data-shares-tab="pc" aria-selected="true" aria-pressed="true"><svg class="icon icon--sm"><use href="#i-folder"/></svg><span data-i18n="shares.tabPc">Sur ce PC</span></button>
+                    <button class="chip" type="button" role="tab" data-shares-tab="seedbox" aria-selected="false" aria-pressed="false"><svg class="icon icon--sm"><use href="#i-cloud"/></svg><span data-i18n="seedbox.title">Seedbox</span></button>
+                </div>
+                <div class="shares-pane" data-shares-pane="pc">
+                    <div class="shares-tools" data-shares-tools hidden>
+                        <input class="input shares-tools__search" type="search" data-shares-search data-i18n-placeholder="shares.searchHint" placeholder="Chercher dans mes partages" aria-label="Chercher dans mes partages">
+                        <select class="input select" data-shares-category data-i18n-title="cat.category" title="Catégorie" aria-label="Catégorie"></select>
+                        <select class="input select" data-shares-status data-i18n-title="shares.filterStatus" title="État" aria-label="État"></select>
+                        <select class="input select" data-shares-sort data-i18n-title="shares.sortLabel" title="Trier" aria-label="Trier"></select>
+                        <div class="view-modes" role="radiogroup" data-shares-modes data-i18n-title="cat.viewModes" title="Affichage">
+                            <button class="view-modes__btn" type="button" role="radio" data-mode="liste" data-i18n-title="cat.mode.liste" title="Liste"><svg class="icon icon--sm"><use href="#i-view-list"/></svg></button>
+                            <button class="view-modes__btn" type="button" role="radio" data-mode="affiches" data-i18n-title="cat.mode.affiches" title="Affiches"><svg class="icon icon--sm"><use href="#i-view-posters"/></svg></button>
+                            <button class="view-modes__btn" type="button" role="radio" data-mode="vitrine" data-i18n-title="cat.mode.vitrine" title="Vitrine"><svg class="icon icon--sm"><use href="#i-view-showcase"/></svg></button>
+                        </div>
+                    </div>
+                    <ul class="share-list" data-shares-list></ul>
+                    <div class="posters posters--affiches shares-posters" data-shares-posters hidden></div>
+                    <div class="showcase" data-shares-showcase hidden></div>
+                    <p class="shares-nomatch" data-shares-nomatch hidden data-i18n="shares.noMatch">Aucun partage ne correspond à ces filtres.</p>
+                    <div class="empty card" data-shares-empty hidden>
+                        <svg class="icon empty__icon"><use href="#i-folder"/></svg>
+                        <h2 data-i18n="shares.title">Aucun dossier partagé</h2>
+                        <p data-i18n="shares.text">Choisissez un dossier : Veldra Mesh en fait un torrent, le partage avec le moteur intégré et publie sa fiche dans le catalogue des autres utilisateurs.</p>
+                        <button class="btn btn--primary" type="button" data-share-add><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="shares.add">Ajouter un partage</span></button>
+                    </div>
+                </div>
+                <div class="shares-pane seedbox" data-shares-pane="seedbox" hidden>
+                    <div class="empty card" data-seedbox-empty>
+                        <svg class="icon empty__icon"><use href="#i-cloud"/></svg>
+                        <h2 data-i18n="seedbox.emptyTitle">Reliez votre seedbox</h2>
+                        <p data-i18n="seedbox.emptyText">qBittorrent, Transmission ou Deluge : suivez ses torrents, ses débits, son ratio et sa place libre, et envoyez-lui un magnet ou une fiche du catalogue.</p>
+                        <button class="btn btn--primary" type="button" data-seedbox-setup><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="seedbox.setup">Configurer ma seedbox</span></button>
+                    </div>
+                    <div class="seedbox__body" data-seedbox-body hidden>
+                        <div class="card seedbox__head">
+                            <div class="seedbox__name">
+                                <svg class="icon"><use href="#i-cloud"/></svg>
+                                <span data-seedbox-name></span>
+                            </div>
+                            <div class="seedbox__actions">
+                                <button class="icon-btn" type="button" data-seedbox-refresh data-i18n-title="seedbox.refresh" title="Actualiser" aria-label="Actualiser"><svg class="icon icon--sm"><use href="#i-refresh"/></svg></button>
+                                <button class="icon-btn" type="button" data-seedbox-setup data-i18n-title="seedbox.edit" title="Modifier la seedbox" aria-label="Modifier la seedbox"><svg class="icon icon--sm"><use href="#i-settings"/></svg></button>
+                            </div>
+                            <dl class="seedbox__stats" data-seedbox-stats></dl>
+                            <p class="field__error seedbox__error" data-seedbox-error hidden></p>
+                        </div>
+                        <form class="card add-magnet" data-seedbox-send novalidate>
+                            <input class="input" name="magnet" autocomplete="off" spellcheck="false" data-i18n-placeholder="seedbox.magnetHint" placeholder="Lien magnet à envoyer à la seedbox" aria-label="Lien magnet à envoyer à la seedbox">
+                            <button class="btn btn--primary" type="submit"><svg class="icon icon--sm"><use href="#i-send"/></svg><span data-i18n="seedbox.send">Envoyer</span></button>
+                        </form>
+                        <input class="input seedbox__search" type="search" data-seedbox-search data-i18n-placeholder="seedbox.searchHint" placeholder="Chercher un torrent de la seedbox" aria-label="Chercher un torrent de la seedbox">
+                        <ul class="seedbox__list" data-seedbox-list></ul>
+                        <p class="shares-nomatch" data-seedbox-none hidden data-i18n="seedbox.none">Aucun torrent sur la seedbox.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="view" data-view="telechargements" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.downloads">Téléchargements</h1>
+                        <p class="view-head__sub" data-dl-summary></p>
+                    </div>
+                    <button class="btn btn--ghost" type="button" data-dl-folder><svg class="icon icon--sm"><use href="#i-folder"/></svg><span data-i18n="dl.openFolder">Ouvrir le dossier</span></button>
+                </div>
+                <form class="card add-magnet" data-dl-add novalidate>
+                    <input class="input" name="magnet" autocomplete="off" spellcheck="false" data-i18n-placeholder="dl.placeholder" placeholder="Collez un lien magnet (magnet:?xt=urn:btih:…)" aria-label="Lien magnet">
+                    <button class="btn btn--primary" type="submit" data-i18n="dl.add">Ajouter</button>
+                </form>
+                <div class="download-health" data-dl-health hidden></div>
+                <ul class="downloads" data-dl-list></ul>
+                <div class="empty card" data-dl-empty>
+                    <svg class="icon empty__icon"><use href="#i-download"/></svg>
+                    <h2 data-i18n="dl.emptyTitle">Aucun téléchargement</h2>
+                    <p data-i18n="dl.emptyText">Ajoutez un lien magnet ci-dessus ou depuis une fiche du catalogue.</p>
+                </div>
+            </section>
+
+            <section class="view view--talk" data-view="chat" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title" data-i18n="nav.chat">Chat</h1>
+                        <p class="view-head__sub" data-chat-room-name></p>
+                    </div>
+                    <p class="lock-note"><svg class="icon icon--sm"><use href="#i-lock"/></svg><span data-i18n="chat.lock">Chiffré : seuls les utilisateurs de Veldra Mesh présents dans le salon peuvent lire.</span></p>
+                </div>
+                <div class="talk">
+                    <div class="talk__main card">
+                        <ol class="talk__list" data-chat-list></ol>
+                        <p class="talk__empty muted" data-chat-empty data-i18n="chat.empty">Personne n'a encore écrit aujourd'hui. Lancez la conversation !</p>
+                        <form class="composer" data-chat-form novalidate>
+                            <div class="composer__reply" data-reply hidden>
+                                <svg class="icon icon--sm"><use href="#i-reply"/></svg>
+                                <span class="composer__quote" data-reply-text></span>
+                                <button class="icon-btn" type="button" data-reply-cancel data-i18n-title="chat.cancelReply" title="Annuler la réponse" aria-label="Annuler la réponse"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                            </div>
+                            <div class="composer__file" data-attached hidden>
+                                <svg class="icon icon--sm"><use href="#i-clip"/></svg>
+                                <span class="composer__quote" data-attached-name></span>
+                                <button class="icon-btn" type="button" data-attached-remove data-i18n-title="attach.remove" title="Retirer la pièce jointe" aria-label="Retirer la pièce jointe"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                            </div>
+                            <div class="composer__row">
+                                <label class="icon-btn composer__attach" data-i18n-title="attach.add" title="Joindre un .torrent ou une image" aria-label="Joindre un .torrent ou une image">
+                                    <svg class="icon"><use href="#i-clip"/></svg>
+                                    <input class="composer__picker" type="file" name="file" accept=".torrent,application/x-bittorrent,image/png,image/jpeg,image/webp,image/gif">
+                                </label>
+                                <textarea class="input composer__input" name="text" rows="2" maxlength="2000" data-i18n-placeholder="chat.placeholder" placeholder="Écrire dans le salon… (Entrée pour envoyer)" aria-label="Message"></textarea>
+                                <button class="btn btn--primary" type="submit"><svg class="icon icon--sm"><use href="#i-send"/></svg><span data-i18n="chat.send">Envoyer</span></button>
+                            </div>
+                        </form>
+                    </div>
+                    <aside class="talk__side card">
+                        <h2 class="panel__title"><span data-i18n="chat.online">En ligne</span> <span class="badge badge--muted" data-online-count>0</span></h2>
+                        <ul class="people" data-chat-people></ul>
+                        <p class="muted" data-chat-alone data-i18n="chat.alone">Vous êtes seul dans le salon pour l'instant.</p>
+                    </aside>
+                </div>
+            </section>
+
+            <section class="view view--talk" data-view="messages" hidden>
+                <div class="view-head">
+                    <h1 class="view-head__title" data-i18n="nav.messages">Messages</h1>
+                    <p class="lock-note"><svg class="icon icon--sm"><use href="#i-lock"/></svg><span data-i18n="dm.lock">Chiffré de bout en bout : seul votre correspondant peut lire vos messages.</span></p>
+                </div>
+                <div class="talk talk--dm">
+                    <aside class="talk__side card">
+                        <button class="btn btn--primary btn--block" type="button" data-dm-new><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="dm.new">Nouveau message</span></button>
+                        <ul class="people" data-dm-conversations></ul>
+                        <div class="creator-links">
+                            <button class="btn btn--ghost btn--sm btn--block" type="button" data-creator-write><svg class="icon icon--sm"><use href="#i-heart"/></svg><span data-i18n="creator.write">Un mot au créateur</span></button>
+                            <button class="btn btn--ghost btn--sm btn--block" type="button" data-creator-inbox hidden><svg class="icon icon--sm"><use href="#i-mail"/></svg><span data-i18n="creator.inbox">Lettres reçues</span><span class="badge" data-creator-count hidden></span></button>
+                        </div>
+                        <p class="muted" data-dm-none data-i18n="dm.none">Aucune conversation pour l'instant.</p>
+                    </aside>
+                    <div class="talk__main card">
+                        <div class="talk__head" data-dm-head hidden>
+                            <span class="avatar" data-dm-avatar></span>
+                            <div>
+                                <strong data-dm-name></strong>
+                                <p class="muted talk__status" data-dm-status></p>
+                            </div>
+                        </div>
+                        <ol class="talk__list" data-dm-list></ol>
+                        <p class="talk__empty muted" data-dm-placeholder data-i18n="dm.pick">Choisissez une conversation, ou écrivez à quelqu'un de connecté avec « Nouveau message ».</p>
+                        <form class="composer" data-dm-form novalidate hidden>
+                            <div class="composer__reply" data-reply hidden>
+                                <svg class="icon icon--sm"><use href="#i-reply"/></svg>
+                                <span class="composer__quote" data-reply-text></span>
+                                <button class="icon-btn" type="button" data-reply-cancel data-i18n-title="chat.cancelReply" title="Annuler la réponse" aria-label="Annuler la réponse"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                            </div>
+                            <div class="composer__file" data-attached hidden>
+                                <svg class="icon icon--sm"><use href="#i-clip"/></svg>
+                                <span class="composer__quote" data-attached-name></span>
+                                <button class="icon-btn" type="button" data-attached-remove data-i18n-title="attach.remove" title="Retirer la pièce jointe" aria-label="Retirer la pièce jointe"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                            </div>
+                            <div class="composer__row">
+                                <label class="icon-btn composer__attach" data-i18n-title="attach.add" title="Joindre un .torrent ou une image" aria-label="Joindre un .torrent ou une image">
+                                    <svg class="icon"><use href="#i-clip"/></svg>
+                                    <input class="composer__picker" type="file" name="file" accept=".torrent,application/x-bittorrent,image/png,image/jpeg,image/webp,image/gif">
+                                </label>
+                                <textarea class="input composer__input" name="text" rows="2" maxlength="2000" data-i18n-placeholder="dm.placeholder" placeholder="Écrire un message privé… (Entrée pour envoyer)" aria-label="Message"></textarea>
+                                <button class="btn btn--primary" type="submit"><svg class="icon icon--sm"><use href="#i-send"/></svg><span data-i18n="chat.send">Envoyer</span></button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <section class="view" data-view="en-ligne" hidden>
+                <div class="view-head">
+                    <div>
+                        <h1 class="view-head__title"><span data-i18n="online.title">En ligne</span> <span class="badge badge--muted" data-online-all-count>0</span></h1>
+                        <p class="view-head__sub" data-i18n="online.sub">Toutes les personnes connectées en ce moment, tous salons confondus.</p>
+                    </div>
+                </div>
+                <input class="input online-search" type="search" data-online-search data-i18n-placeholder="online.search" placeholder="Rechercher un pseudo…" aria-label="Rechercher un pseudo" autocomplete="off" spellcheck="false">
+                <ul class="people people--page" data-online-list></ul>
+                <p class="empty card" data-online-none hidden></p>
+            </section>
+            <section class="view" data-view="reglages" hidden>
+                <div class="view-head"><h1 class="view-head__title" data-i18n="nav.settings">Réglages</h1></div>
+                <div class="settings-layout">
+                    <nav class="settings-nav" data-settings-nav>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-compte"><svg class="icon icon--sm"><use href="#i-user"/></svg><span data-i18n="set.account">Compte</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-apparence"><svg class="icon icon--sm"><use href="#i-palette"/></svg><span data-i18n="set.appearance">Apparence</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-affichage"><svg class="icon icon--sm"><use href="#i-view-large"/></svg><span data-i18n="set.display">Affichage</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-langue"><svg class="icon icon--sm"><use href="#i-globe"/></svg><span data-i18n="region.tab">Région et langue</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-telechargements"><svg class="icon icon--sm"><use href="#i-download"/></svg><span data-i18n="nav.downloads">Téléchargements</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-reseau"><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="set.network">Réseau</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-vpn"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="vpn.title">VPN</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-serveur"><svg class="icon icon--sm"><use href="#i-server"/></svg><span data-i18n="srv.title">Serveur</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-cles"><svg class="icon icon--sm"><use href="#i-key"/></svg><span data-i18n="set.keys">Clés d'API</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-catalogue"><svg class="icon icon--sm"><use href="#i-grid"/></svg><span data-i18n="nav.catalogue">Catalogue</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-scan"><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="nav.scan">Scan</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-sources"><svg class="icon icon--sm"><use href="#i-network"/></svg><span data-i18n="set.sources">Sources du catalogue</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-confidentialite"><svg class="icon icon--sm"><use href="#i-shield"/></svg><span data-i18n="set.privacy">Confidentialité</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-maj"><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="set.updates">Mises à jour</span></a>
+                        <a class="settings-nav__link" href="#reglages" data-target="s-apropos"><svg class="icon icon--sm"><use href="#i-info"/></svg><span data-i18n="set.about">À propos</span></a>
+                    </nav>
+
+                    <div class="settings-sections">
+                        <section class="card section" id="s-compte">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.account">Compte</h2>
+                                <p class="section__text" data-i18n="set.accountText">Votre compte n'existe que sur ce PC. Votre clé, elle, ne change jamais : vos contacts vous reconnaissent même si vous changez de pseudo.</p>
+                            </div>
+                            <dl class="kv">
+                                <dt data-i18n="field.pseudo">Pseudo</dt><dd data-pseudo></dd>
+                                <dt data-i18n="set.fingerprint">Empreinte</dt><dd><code class="code" data-fingerprint></code></dd>
+                                <dt data-i18n="set.publicKey">Clé publique</dt><dd><code class="code break" data-public-key></code></dd>
+                            </dl>
+
+                            <form class="section__group form" data-form="rename" novalidate>
+                                <h3 class="section__group-title" data-i18n="set.renameTitle">Changer de pseudo</h3>
+                                <div class="form form--inline">
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.newPseudo">Nouveau pseudo</span>
+                                        <input class="input" name="pseudo" autocomplete="off" maxlength="24" required>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.currentPassword">Mot de passe actuel</span>
+                                        <input class="input" name="password" type="password" autocomplete="current-password" required>
+                                    </label>
+                                </div>
+                                <span class="field__help" data-help="pseudo" data-i18n="set.renameHelp">Le nouveau pseudo doit être libre, y compris parmi les pseudos qui se ressemblent (Alice, A1ice…).</span>
+                                <button class="btn btn--primary" type="submit" data-i18n="set.renameButton">Changer de pseudo</button>
+                            </form>
+
+                            <form class="section__group form" data-form="password" novalidate>
+                                <h3 class="section__group-title" data-i18n="set.passwordTitle">Changer de mot de passe</h3>
+                                <div class="form form--inline">
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.currentPassword">Mot de passe actuel</span>
+                                        <input class="input" name="current" type="password" autocomplete="current-password" required>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.newPassword">Nouveau mot de passe</span>
+                                        <input class="input" name="password" type="password" autocomplete="new-password" required>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="field.confirm">Confirmer le mot de passe</span>
+                                        <input class="input" name="confirm" type="password" autocomplete="new-password" required>
+                                    </label>
+                                </div>
+                                <span class="field__help" data-help="password" data-i18n="set.passwordHelp">10 caractères minimum. Il n'existe aucun moyen de récupérer un mot de passe oublié.</span>
+                                <button class="btn btn--primary" type="submit" data-i18n="set.passwordButton">Changer de mot de passe</button>
+                            </form>
+
+                            <div class="section__group">
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="set.remember">Se souvenir de moi sur ce PC</span>
+                                    <span class="setting__help" data-i18n="set.rememberHelp">Votre clé est confiée au trousseau sécurisé du système. Se déconnecter l'oublie.</span>
+                                    <input class="setting__control" type="checkbox" data-remember>
+                                </label>
+                            </div>
+                        </section>
+
+                        <section class="card section" data-page="s-compte" data-backup>
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="backup.title">Sauvegarde du profil</h2>
+                                <p class="section__text" data-i18n="backup.text">Pour changer de PC : un seul fichier chiffré avec votre compte et sa clé, vos réglages, vos sources, vos clés d'API et vos préférences d'affichage.</p>
+                            </div>
+                            <form class="section__group form" data-form="backup-export" novalidate>
+                                <h3 class="section__group-title" data-i18n="backup.exportTitle">Exporter mon profil</h3>
+                                <div class="form form--inline">
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.currentPassword">Mot de passe actuel</span>
+                                        <input class="input" name="current" type="password" autocomplete="current-password" required>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="backup.password">Mot de passe de la sauvegarde</span>
+                                        <input class="input" name="password" type="password" autocomplete="new-password" required>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="field.confirm">Confirmer le mot de passe</span>
+                                        <input class="input" name="confirm" type="password" autocomplete="new-password" required>
+                                    </label>
+                                </div>
+                                <span class="field__help" data-help="backup" data-i18n="backup.exportHelp">10 caractères minimum, il sera demandé pour restaurer : sans lui, le fichier est illisible. Votre compte garde son mot de passe actuel.</span>
+                                <button class="btn btn--primary" type="submit" data-i18n="backup.exportButton">Exporter ma sauvegarde</button>
+                            </form>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="backup.restoreTitle">Restaurer une sauvegarde</h3>
+                                <p class="muted" data-i18n="backup.restoreText">Remet sur ce PC un profil exporté ailleurs. La clé de créateur et les fonds d'écran de la Boutique n'en font pas partie.</p>
+                                <button class="btn btn--ghost" type="button" data-backup-open data-i18n="backup.restoreButton">Restaurer une sauvegarde…</button>
+                            </div>
+                        </section>
+
+                        <section class="card section" id="s-apparence">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.appearance">Apparence</h2>
+                                <p class="section__text" data-i18n="set.appearanceText">Les changements s'appliquent tout de suite.</p>
+                            </div>
+                            <form class="form" data-form="appearance">
+                                <div class="setting">
+                                    <span class="setting__label" data-i18n="set.theme">Thème</span>
+                                    <div class="segmented setting__control">
+                                        <label><input type="radio" name="theme" value="sombre"><span data-i18n="set.themeDark">Sombre</span></label>
+                                        <label><input type="radio" name="theme" value="clair"><span data-i18n="set.themeLight">Clair</span></label>
+                                        <label><input type="radio" name="theme" value="systeme"><span data-i18n="set.themeSystem">Système</span></label>
+                                    </div>
+                                </div>
+                                <div class="setting">
+                                    <span class="setting__label" data-i18n="set.accent">Couleur d'accent</span>
+                                    <div class="swatches setting__control">
+                                        <label class="swatch" data-accent-swatch="bleu"><input type="radio" name="accent" value="bleu" aria-label="Bleu"><span></span></label>
+                                        <label class="swatch" data-accent-swatch="turquoise"><input type="radio" name="accent" value="turquoise" aria-label="Turquoise"><span></span></label>
+                                        <label class="swatch" data-accent-swatch="violet"><input type="radio" name="accent" value="violet" aria-label="Violet"><span></span></label>
+                                        <label class="swatch" data-accent-swatch="rose"><input type="radio" name="accent" value="rose" aria-label="Rose"><span></span></label>
+                                        <label class="swatch" data-accent-swatch="orange"><input type="radio" name="accent" value="orange" aria-label="Orange"><span></span></label>
+                                        <label class="swatch" data-accent-swatch="vert"><input type="radio" name="accent" value="vert" aria-label="Vert"><span></span></label>
+                                    </div>
+                                </div>
+                                <div class="setting">
+                                    <span class="setting__label" data-i18n="set.density">Densité</span>
+                                    <div class="segmented setting__control">
+                                        <label><input type="radio" name="density" value="confortable"><span data-i18n="set.densityComfort">Confortable</span></label>
+                                        <label><input type="radio" name="density" value="compacte"><span data-i18n="set.densityCompact">Compacte</span></label>
+                                    </div>
+                                </div>
+                                <div class="setting">
+                                    <span class="setting__label" data-i18n="set.textSize">Taille du texte</span>
+                                    <div class="segmented setting__control">
+                                        <label><input type="radio" name="text_size" value="normal"><span data-i18n="set.textNormal">Normale</span></label>
+                                        <label><input type="radio" name="text_size" value="grand"><span data-i18n="set.textLarge">Grande</span></label>
+                                    </div>
+                                </div>
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="set.animations">Animations</span>
+                                    <span class="setting__help" data-i18n="set.animationsHelp">Halo de l'écran d'accueil, transitions et apparitions.</span>
+                                    <input class="setting__control" type="checkbox" name="animations">
+                                </label>
+                            </form>
+                        </section>
+
+                        <section class="card section" id="s-affichage">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.display">Affichage</h2>
+                                <p class="section__text" data-i18n="set.displayText">Comment la fenêtre de Veldra Mesh occupe l'écran.</p>
+                            </div>
+                            <div class="form">
+                                <label class="setting switch">
+                                    <span class="setting__label" data-i18n="set.trueFullscreen">Vrai plein écran</span>
+                                    <span class="setting__help" data-i18n="set.trueFullscreenHelp">Le bouton Agrandir de la fenêtre la met en plein écran, en cachant aussi la barre des tâches du système. Échap ou F11 pour en sortir. Désactivé, Agrandir laisse la barre des tâches visible, comme d'habitude.</span>
+                                    <input class="setting__control" type="checkbox" data-true-fullscreen>
+                                </label>
+                            </div>
+                        </section>
+
+                        <section class="card section" id="s-langue">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="region.tab">Région et langue</h2>
+                                <p class="section__text" data-i18n="set.languageText">Les discussions sont regroupées par langue, toutes variantes confondues.</p>
+                            </div>
+                            <form class="form form--inline" data-form="language">
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.continent">Continent</span>
+                                    <select class="input select" name="continent"></select>
+                                </label>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.language">Langue</span>
+                                    <select class="input select" name="locale"></select>
+                                </label>
+                                <button class="btn btn--primary" type="submit" data-i18n="common.apply">Appliquer</button>
+                            </form>
+                            <p class="muted"><span data-i18n="set.chatRoom">Salon de discussion :</span> <strong data-chat-room></strong></p>
+                        </section>
+
+                        <section class="card section" id="s-telechargements">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="nav.downloads">Téléchargements</h2>
+                                <p class="section__text" data-i18n="set.downloadsText">Le client torrent est intégré à Veldra Mesh : aucun autre logiciel n'est nécessaire.</p>
+                            </div>
+                            <div class="field">
+                                <span class="field__label" data-i18n="set.folder">Dossier de téléchargement</span>
+                                <div class="row">
+                                    <input class="input" data-download-dir readonly aria-label="Dossier">
+                                    <button class="btn btn--ghost" type="button" data-pick-folder data-i18n="set.choose">Choisir…</button>
+                                    <button class="btn btn--ghost" type="button" data-open-dir data-i18n="common.open">Ouvrir</button>
+                                </div>
+                            </div>
+                            <form class="form form--inline" data-form="limits">
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.downLimit">Vitesse de réception max. (Kio/s)</span>
+                                    <input class="input" type="number" name="download_limit_kib" min="0" max="10000000" step="50" inputmode="numeric">
+                                </label>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.upLimit">Vitesse d'envoi max. (Kio/s)</span>
+                                    <input class="input" type="number" name="upload_limit_kib" min="0" max="10000000" step="50" inputmode="numeric">
+                                </label>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.maxActive">Téléchargements en même temps</span>
+                                    <input class="input" type="number" name="max_active_downloads" min="1" max="20" step="1" inputmode="numeric">
+                                </label>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.diskReserve">Place à garder libre (Go)</span>
+                                    <input class="input" type="number" name="disk_reserve_gb" min="1" max="50" step="1" inputmode="numeric">
+                                </label>
+                            </form>
+                            <p class="field__help" data-i18n="set.limitsHelp">0 = sans limite. Les changements s'appliquent immédiatement.</p>
+                            <p class="field__help" data-i18n="set.queueHelp">Les téléchargements suivants attendent leur tour ; un téléchargement bloqué depuis longtemps ne compte pas. Quand la place libre passe sous la réserve, les téléchargements se mettent en attente et reprennent tout seuls.</p>
+                            <p class="muted" data-engine-use></p>
+                        </section>
+
+                        <section class="card section" id="s-reseau">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.network">Réseau</h2>
+                                <p class="section__text" data-i18n="set.networkText">Un petit service garde Veldra Mesh connecté au réseau DHT, même fenêtre fermée.</p>
+                            </div>
+                            <label class="setting switch">
+                                <span class="setting__label" data-i18n="set.autostart">Lancer au démarrage du PC</span>
+                                <span class="setting__help" data-i18n="set.autostartHelp">Recommandé : vos partages restent disponibles et le réseau reste sain.</span>
+                                <input class="setting__control" type="checkbox" data-autostart>
+                            </label>
+                            <dl class="kv">
+                                <dt data-i18n="set.state">État</dt><dd data-net-label></dd>
+                                <dt data-i18n="net.nodes">Nœuds connus</dt><dd data-net="dht_nodes">0</dd>
+                                <dt data-i18n="net.reachable">Joignable</dt><dd data-net="reachable">—</dd>
+                                <dt data-i18n="set.upnpState">Ouverture par la box</dt><dd data-net="upnp">—</dd>
+                            </dl>
+                            <form class="section__group form" data-form="ports" novalidate>
+                                <h3 class="section__group-title" data-i18n="set.portsTitle">Ouverture des ports</h3>
+                                <p class="section__text" data-i18n="set.portsText">Pour que les autres puissent vous joindre (et récupérer vos partages), votre box doit laisser entrer les connexions vers ce PC.</p>
+                                <div class="setting">
+                                    <span class="setting__label" data-i18n="set.portsMode">Méthode</span>
+                                    <div class="segmented setting__control">
+                                        <label><input type="radio" name="mode" value="upnp"><span data-i18n="set.portsAuto">Automatique (UPnP)</span></label>
+                                        <label><input type="radio" name="mode" value="manuel"><span data-i18n="set.portsManual">Manuelle</span></label>
+                                    </div>
+                                    <span class="setting__help" data-i18n="set.portsModeHelp">Automatique : Veldra Mesh demande à la box d'ouvrir ses ports (l'UPnP doit être activé dans la box). Manuelle : vous les redirigez vous-même dans l'interface de la box.</span>
+                                </div>
+                                <div class="form form--inline">
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.portTorrent">Torrents (TCP)</span>
+                                        <input class="input" type="number" name="torrent_port" min="1024" max="65535" inputmode="numeric">
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.portFiche">Fiches (TCP)</span>
+                                        <input class="input" type="number" name="fiche_port" min="1024" max="65535" inputmode="numeric">
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.portDht">Réseau DHT (UDP)</span>
+                                        <input class="input" type="number" name="dht_port" min="1024" max="65535" inputmode="numeric">
+                                    </label>
+                                </div>
+                                <div class="alert alert--info" data-ports-manual hidden>
+                                    <p data-i18n="set.portsManualText">Dans l'interface de votre box, redirigez ces ports vers l'adresse locale de ce PC :</p>
+                                    <p class="code break" data-ports-list></p>
+                                    <p data-i18n="set.portsFirewall">Si un pare-feu tourne sur ce PC (ufw sous Linux, pare-feu Windows), autorisez-y aussi ces ports. Avec ufw :</p>
+                                    <p class="code break" data-ports-ufw></p>
+                                </div>
+                                <div class="setting" data-firewall hidden>
+                                    <span class="setting__label" data-i18n="set.firewall">Pare-feu de ce PC</span>
+                                    <span class="setting__help" data-firewall-text></span>
+                                    <button class="btn btn--ghost btn--sm setting__control" type="button" data-firewall-allow data-i18n="set.firewallAllow">Autoriser dans le pare-feu</button>
+                                </div>
+                                <div class="row" data-ports-restart hidden>
+                                    <span class="field__help" data-i18n="set.portsRestartText">Les nouveaux ports seront pris en compte au redémarrage du service.</span>
+                                    <button class="btn btn--ghost btn--sm" type="button" data-restart-service data-i18n="set.restartService">Redémarrer le service</button>
+                                </div>
+                            </form>
+                        </section>
+
+                        <section class="card section" id="s-vpn">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="vpn.title">VPN</h2>
+                                <p class="section__text" data-i18n="vpn.text">Faites passer tout le trafic de Veldra Mesh par votre VPN, pour que les autres utilisateurs ne voient pas votre adresse IP.</p>
+                            </div>
+                            <div class="vpn-alert vpn-alert--danger" data-vpn-warning hidden>
+                                <svg class="icon"><use href="#i-shield"/></svg>
+                                <div>
+                                    <strong data-i18n="vpn.warnTitle">Attention, votre IP publique sera visible.</strong>
+                                    <p data-i18n="vpn.warnText">Sans VPN, les autres utilisateurs du réseau voient l'adresse IP de votre box quand vous téléchargez ou partagez. Nous vous recommandons d'utiliser un VPN.</p>
+                                </div>
+                            </div>
+                            <div class="vpn-alert vpn-alert--ok" data-vpn-on hidden>
+                                <svg class="icon"><use href="#i-shield"/></svg>
+                                <div>
+                                    <strong data-vpn-on-title></strong>
+                                    <p data-i18n="vpn.onText">Si le VPN se coupe, Veldra Mesh coupe aussitôt ses téléchargements et ses échanges, puis reprend quand il revient.</p>
+                                </div>
+                            </div>
+                            <div class="vpn-alert vpn-alert--danger" data-vpn-cut hidden>
+                                <svg class="icon"><use href="#i-shield"/></svg>
+                                <div>
+                                    <strong data-vpn-cut-title></strong>
+                                    <p data-i18n="vpn.cutText">Téléchargements et échanges sont coupés pour ne pas montrer votre IP. Relancez votre VPN : Veldra Mesh reprendra tout seul.</p>
+                                </div>
+                            </div>
+                            <div class="section__group vpn-wg" data-vpn-wg>
+                                <h3 class="vpn-wg__title" data-i18n="vpn.wgTitle">Se connecter avec le fichier de votre VPN</h3>
+                                <p class="field__help" data-i18n="vpn.wgHelp">Téléchargez chez votre fournisseur (Proton VPN, Mullvad, IVPN, AirVPN, Windscribe…) un fichier de configuration WireGuard (.conf), puis importez-le ici. Seul Veldra Mesh passe par ce tunnel : le reste de votre PC n'est pas touché.</p>
+                                <ul class="vpn-wg__list" data-vpn-wg-list></ul>
+                                <div class="row">
+                                    <button class="btn btn--primary btn--sm" type="button" data-vpn-wg-import><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="vpn.wgImport">Importer un fichier WireGuard (.conf)</span></button>
+                                </div>
+                                <p class="field__help" data-vpn-wg-windows hidden data-i18n="vpn.wgWindows">Sous Windows, Veldra Mesh passe par WireGuard pour Windows : à l'import et à la suppression, Windows demande une fois l'accord d'un administrateur. Le tunnel démarre ensuite avec le PC.</p>
+                                <div data-vpn-wg-missing hidden>
+                                    <p class="field__help" data-i18n="vpn.wgMissing">Pour importer un fichier, installez d'abord WireGuard pour Windows depuis sa page officielle, puis revenez ici. Veldra Mesh ne l'installe jamais lui-même.</p>
+                                    <div class="row">
+                                        <button class="btn btn--ghost btn--sm" type="button" data-vpn-wg-download data-i18n="vpn.wgDownload">Ouvrir la page officielle de WireGuard</button>
+                                    </div>
+                                </div>
+                                <p class="field__help" data-vpn-wg-unsupported hidden data-i18n="vpn.wgUnsupported">L'import d'un fichier WireGuard n'est pas encore disponible sur ce système. En attendant, lancez votre VPN puis choisissez sa carte ci-dessous.</p>
+                            </div>
+                            <details class="section__group vpn-advanced">
+                                <summary class="vpn-advanced__summary" data-i18n="vpn.advanced">Ou utiliser un VPN déjà lancé sur ce PC</summary>
+                            <form class="section__group form" data-vpn-form novalidate>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="vpn.card">Carte réseau du VPN</span>
+                                    <select class="input select" name="interface" data-vpn-select></select>
+                                    <span class="field__help" data-i18n="vpn.cardHelp">Lancez d'abord votre VPN (Proton VPN, Mullvad, NordVPN, WireGuard…), puis choisissez sa carte. Les cartes marquées « VPN » ont été reconnues.</span>
+                                </label>
+                                <div class="row">
+                                    <button class="btn btn--primary btn--sm" type="submit" data-vpn-save data-i18n="vpn.save">Appliquer</button>
+                                    <button class="btn btn--ghost btn--sm" type="button" data-vpn-refresh data-i18n="vpn.refresh">Actualiser la liste</button>
+                                </div>
+                            </form>
+                            </details>
+                        </section>
+
+                        <!-- Réglages › Serveur : rempli par js/serveur/index.js. -->
+                        <section class="card section" id="s-serveur"></section>
+
+                        <section class="card section" id="s-cles">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.keys">Clés d'API</h2>
+                                <p class="section__text" data-i18n="set.keysText">Ces services gratuits fournissent affiches et descriptions. Veldra Mesh étant open source, aucune clé n'est fournie : chacun crée la sienne. Elles sont rangées dans le trousseau sécurisé du système, jamais dans un fichier.</p>
+                            </div>
+                            <div class="form" data-api-keys></div>
+                        </section>
+
+                        <section class="card section" id="s-catalogue">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="nav.catalogue">Catalogue</h2>
+                            </div>
+                            <div class="field">
+                                <span class="field__label"><span data-i18n="set.cache">Espace réservé aux fiches</span> : <span class="range-value" data-cache-value></span></span>
+                                <input class="range" type="range" min="0" max="1000" step="1" data-cache aria-label="Espace réservé aux fiches">
+                                <span class="field__help" data-cache-max></span>
+                                <span class="field__help" data-i18n="set.cacheHelp">Quand l'espace est plein, les fiches reçues d'autres utilisateurs et les moins ouvertes sont oubliées en premier ; vos sources et vos partages ne le sont jamais.</span>
+                                <progress class="progress" max="100" value="0" data-cache-bar aria-labelledby="cache-used"></progress>
+                                <span class="field__help" id="cache-used" data-cache-used></span>
+                            </div>
+                            <label class="setting switch">
+                                <span class="setting__label" data-i18n="set.adult">Masquer les contenus pour adultes</span>
+                                <span class="setting__help" data-i18n="set.adultHelp">Filtrage fait sur votre PC, d'après les étiquettes des fiches.</span>
+                                <input class="setting__control" type="checkbox" data-hide-adult>
+                            </label>
+                        </section>
+                        <section class="section scan-page" id="s-scan">
+                            <div class="section__head scan-page__head">
+                                <div>
+                                    <h2 class="section__title" data-i18n="scan.title">Scan du catalogue</h2>
+                                    <p class="section__text" data-i18n="scan.sub">Ce que chaque source d'infos examine et complète, en direct.</p>
+                                </div>
+                                <button class="btn btn--ghost btn--sm" type="button" data-scan-run><svg class="icon icon--sm"><use href="#i-refresh"/></svg><span data-i18n="scan.run">Relancer TMDB</span></button>
+                            </div>
+                            <div class="scan-grid" data-scan-sources></div>
+                            <section class="card section">
+                                <h3 class="section__title" data-i18n="scan.byCategory">Catalogue par catégorie</h3>
+                                <div class="scan-table" data-scan-categories></div>
+                            </section>
+                        </section>
+
+                        <section class="card section" id="s-sources">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.sources">Sources du catalogue</h2>
+                                <p class="section__text" data-i18n="set.sourcesText">Toutes les sources actives sont lues en même temps, selon la fréquence choisie ci-dessous ; entre deux lectures, le catalogue enregistré est gardé, même après un redémarrage. Couper une source retire ses fiches du catalogue.</p>
+                            </div>
+                            <label class="field">
+                                <span class="field__label" data-i18n="set.refresh">Relire les sources</span>
+                                <select class="input select" data-source-refresh>
+                                    <option value="jour" data-i18n="set.refreshDay">Chaque jour</option>
+                                    <option value="semaine" data-i18n="set.refreshWeek">Chaque semaine</option>
+                                    <option value="mois" data-i18n="set.refreshMonth">Chaque mois</option>
+                                </select>
+                                <span class="field__help" data-i18n="set.refreshHelp">Ajoute les nouveautés sans rien effacer. « Actualiser maintenant » relit tout de suite.</span>
+                            </label>
+                            <label class="setting switch">
+                                <span class="setting__label">Archive.org <span class="badge badge--muted" data-source-count="archive"></span></span>
+                                <span class="setting__help" data-i18n="set.archiveHelp">Films, séries, concerts et livres du domaine public ou sous licence libre, avec le torrent officiel d'Archive.org.</span>
+                                <input class="setting__control" type="checkbox" data-source-archive>
+                            </label>
+                            <label class="setting switch">
+                                <span class="setting__label"><span data-i18n="set.peers">Autres utilisateurs de Veldra Mesh</span> <span class="badge badge--muted" data-source-count="pair"></span></span>
+                                <span class="setting__help" data-i18n="set.peersHelp">Échange de fiches avec les logiciels trouvés au rendez-vous du jour. Vos partages et toutes vos sources (Archive.org, flux RSS, torrents publics vivants de vos dossiers) leur sont transmis, sous votre pseudo. Les adresses de flux et les clés personnelles des liens ne le sont jamais.</span>
+                                <span class="setting__help catalogue-sync" data-catalogue-sync hidden></span>
+                                <input class="setting__control" type="checkbox" data-source-peers>
+                            </label>
+                            <label class="setting switch">
+                                <span class="setting__label" data-i18n="set.adultX">Masquer le contenu X</span>
+                                <span class="setting__help" data-i18n="set.adultXHelp">Quelle que soit la source. Le même réglage se trouve dans Catalogue et en haut du catalogue.</span>
+                                <input class="setting__control" type="checkbox" data-hide-adult>
+                            </label>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="set.mySources">Mes sources</h3>
+                                <p class="section__text" data-i18n="set.mySourcesText">Une collection d'Archive.org, un flux RSS de torrents ou un dossier de .torrent. Leurs fiches sont publiées comme vos partages, sous votre pseudo ; les clés personnelles des liens (passkey, jeton) sont retirées. Vous êtes responsable des sources que vous ajoutez.</p>
+                                <ul class="source-list" data-source-list></ul>
+                                <p class="panel__empty" data-source-empty data-i18n="set.noSources">Aucune source personnelle.</p>
+                                <div class="source-x" data-source-x hidden>
+                                    <p class="section__text" data-i18n="set.sourceXText">Le contenu X est affiché : vous pouvez ajouter des sources X (un flux RSS ou une collection Archive.org que vous choisissez). Si vous masquez à nouveau le contenu X, elles disparaissent avec leurs fiches, et reviennent quand vous l'affichez.</p>
+                                    <button class="btn btn--ghost btn--sm" type="button" data-source-x-add><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="set.sourceXAdd">Ajouter une source X</span></button>
+                                </div>
+                                <form class="form form--inline" data-form="source" novalidate>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.sourceKind">Type</span>
+                                        <select class="input select" name="kind">
+                                            <option value="rss" data-i18n="set.kindRss">Flux RSS de torrents</option>
+                                            <option value="archive" data-i18n="set.kindArchive">Collection Archive.org</option>
+                                            <option value="dossier" data-i18n="set.kindFolder">Dossier de .torrent (publié comme mes partages)</option>
+                                        </select>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="set.sourceName">Nom</span>
+                                        <input class="input" name="name" maxlength="60" required>
+                                    </label>
+                                    <div class="field">
+                                        <span class="field__label" data-i18n="set.sourceValue">Adresse ou identifiant</span>
+                                        <div class="row">
+                                            <input class="input" name="value" maxlength="1000" required data-i18n-placeholder="set.sourceValueHint" placeholder="https://… ou silent_films">
+                                            <button class="btn btn--ghost" type="button" data-source-pick hidden data-i18n="set.choose">Choisir…</button>
+                                        </div>
+                                    </div>
+                                    <label class="field">
+                                        <span class="field__label" data-i18n="cat.category">Catégorie</span>
+                                        <select class="input select" name="category" data-category-select></select>
+                                    </label>
+                                    <p class="field__help form__wide" data-source-folder-help hidden data-i18n="set.folderHelp">Seuls les torrents publics encore partagés par quelqu'un sont publiés comme vos partages. Ils ne signifient pas que vous hébergez les fichiers. La vérification se fait petit à petit sur le réseau ; elle peut prendre du temps pour un gros dossier.</p>
+                                    <label class="check form__wide" data-source-adult hidden>
+                                        <input type="checkbox" name="adult">
+                                        <span data-i18n="set.sourceAdult">Source de contenu X : ses fiches sont marquées X, et elle est coupée tant que le contenu X est masqué</span>
+                                    </label>
+                                    <label class="check form__wide" data-source-share>
+                                        <input type="checkbox" name="shared">
+                                        <span data-i18n="set.shareSource">Proposer cette source aux autres utilisateurs (https, sans clé personnelle dans l'adresse)</span>
+                                    </label>
+                                    <button class="btn btn--primary" type="submit"><svg class="icon icon--sm"><use href="#i-plus"/></svg><span data-i18n="set.addSource">Ajouter</span></button>
+                                </form>
+                            </div>
+                            <div class="section__group">
+                                <h3 class="section__group-title" data-i18n="set.proposals">Sources proposées</h3>
+                                <p class="section__text" data-i18n="set.proposalsText">Celles des autres utilisateurs (elles arrivent avec leurs fiches), puis des collections libres d'Archive.org pour les catégories où votre catalogue est le plus pauvre. Rien n'est ajouté sans votre clic ; vous restez responsable des sources que vous activez.</p>
+                                <ul class="source-list" data-proposal-list></ul>
+                                <p class="panel__empty" data-proposal-empty data-i18n="set.noProposals">Aucune proposition pour l'instant.</p>
+                            </div>
+                            <div class="section__group">
+                                <div class="row">
+                                    <button class="btn btn--ghost btn--sm" type="button" data-import-now data-i18n="set.importNow">Actualiser maintenant</button>
+                                    <span class="field__help" data-import-status></span>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="card section" id="s-confidentialite">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.privacy">Confidentialité</h2>
+                            </div>
+                            <ul class="auth__points">
+                                <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.p1">Aucun serveur Veldra : rien n'est envoyé à un tiers, aucune statistique d'usage.</span></li>
+                                <li><svg class="icon"><use href="#i-key"/></svg><span data-i18n="privacy.p2">Votre clé privée est chiffrée par votre mot de passe (Argon2id + XChaCha20-Poly1305) et ne quitte jamais ce PC.</span></li>
+                                <li><svg class="icon"><use href="#i-network"/></svg><span data-i18n="privacy.p3">Comme tout client torrent, votre adresse IP est visible des pairs avec qui vous échangez.</span></li>
+                                <li><svg class="icon"><use href="#i-info"/></svg><span data-i18n="privacy.p4">Aucun historique n'est gardé : ni recherches, ni fiches consultées.</span></li>
+                            </ul>
+                        </section>
+
+                        <section class="card section" id="s-maj">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.updates">Mises à jour</h2>
+                                <p class="section__text" data-i18n="maj.intro">Les nouvelles versions arrivent par les autres Veldra, signées par le créateur du logiciel. Chacune est vérifiée avant d'être installée.</p>
+                            </div>
+                            <div class="maj" data-updates></div>
+                        </section>
+
+                        <section class="card section" id="s-apropos">
+                            <div class="section__head">
+                                <h2 class="section__title" data-i18n="set.about">À propos</h2>
+                            </div>
+                            <dl class="kv">
+                                <dt data-i18n="about.name">Logiciel</dt><dd>Veldra Mesh</dd>
+                                <dt data-i18n="about.version">Version</dt><dd data-version>—</dd>
+                                <dt data-i18n="about.licence">Licence</dt><dd data-i18n="about.licenceValue">Open source (licence à choisir)</dd>
+                                <dt data-i18n="about.network">Réseau</dt><dd data-i18n="about.networkValue">DHT BitTorrent (mainline), sans serveur central</dd>
+                            </dl>
+                        </section>
+
+                        <section class="card section danger-zone" data-page="s-compte">
+                            <form class="form" data-form="delete" novalidate>
+                                <div class="section__head">
+                                    <h2 class="section__title" data-i18n="set.deleteTitle">Supprimer le compte</h2>
+                                    <p class="section__text" data-i18n="set.deleteText">Efface votre clé de ce PC. Personne ne pourra plus signer à votre nom, pas même vous. Vos téléchargements ne sont pas touchés.</p>
+                                </div>
+                                <label class="field">
+                                    <span class="field__label" data-i18n="set.currentPassword">Mot de passe actuel</span>
+                                    <input class="input" name="password" type="password" autocomplete="current-password" required>
+                                </label>
+                                <label class="check">
+                                    <input type="checkbox" name="confirm">
+                                    <span data-i18n="set.deleteConfirm">Je comprends que c'est définitif.</span>
+                                </label>
+                                <button class="btn btn--danger" type="submit" data-i18n="set.deleteButton">Supprimer mon compte</button>
+                            </form>
+                        </section>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <aside class="activity" aria-label="Réseau et activité">
+        <div class="activity__head">
+            <h2 class="activity__title" data-i18n="net.title">Réseau et activité</h2>
+            <button class="icon-btn activity__collapse" data-toggle="activity" data-i18n-title="net.collapse" aria-label="Réduire le panneau" title="Réduire le panneau">
+                <svg class="icon"><use href="#i-chevron"/></svg>
+            </button>
+        </div>
+        <div class="activity__body">
+            <section class="panel">
+                <div class="status" data-net-state="connexion">
+                    <span class="status__dot" aria-hidden="true"></span>
+                    <span class="status__label" data-net-label data-i18n="net.starting">Démarrage…</span>
+                </div>
+                <p class="panel__note" data-net-note></p>
+                <dl class="stats">
+                    <div class="stat"><dt data-i18n="net.nodes">Nœuds connus</dt><dd data-net="dht_nodes">0</dd></div>
+                    <div class="stat"><dt data-i18n="net.peers">Veldra en ligne</dt><dd data-net="peers">0</dd></div>
+                    <div class="stat"><dt data-i18n="net.dht">Réseau DHT</dt><dd data-net="dht_size">—</dd></div>
+                    <div class="stat"><dt data-i18n="net.reachable">Joignable</dt><dd data-net="reachable">—</dd></div>
+                    <div class="stat"><dt><svg class="icon icon--sm"><use href="#i-download"/></svg><span data-i18n="net.down">Réception</span></dt><dd data-net="down">—</dd></div>
+                    <div class="stat"><dt><svg class="icon icon--sm"><use href="#i-upload"/></svg><span data-i18n="net.up">Envoi</span></dt><dd data-net="up">—</dd></div>
+                </dl>
+                <p class="panel__note" data-net="uptime"></p>
+            </section>
+            <section class="panel">
+                <h3 class="panel__title"><a class="panel__link" href="#telechargements"><svg class="icon icon--sm"><use href="#i-download"/></svg><span data-i18n="net.activeDownloads">Téléchargements en cours</span></a></h3>
+                <ul class="mini-downloads" data-mini-downloads></ul>
+                <p class="panel__empty" data-mini-empty data-i18n="net.nothing">Rien en cours.</p>
+                <a class="panel__more" href="#telechargements" data-mini-more hidden></a>
+            </section>
+            <section class="panel">
+                <h3 class="panel__title"><a class="panel__link" href="#en-ligne"><svg class="icon icon--sm"><use href="#i-users"/></svg><span data-i18n="net.contacts">Contacts en ligne</span></a></h3>
+                <ul class="people" data-contacts></ul>
+                <p class="panel__empty" data-contacts-none data-i18n="net.noContacts">Aucun contact pour l'instant.</p>
+                <a class="panel__more" href="#en-ligne" data-contacts-more hidden></a>
+            </section>
+        </div>
+    </aside>
+</div>
+
+<dialog class="modal" id="backup-dialog" aria-labelledby="backup-title">
+    <form class="form" data-form="backup-restore" novalidate>
+        <div class="modal__head">
+            <h2 class="modal__title" id="backup-title" data-i18n="backup.restoreTitle">Restaurer une sauvegarde</h2>
+            <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal__body form">
+            <div class="field">
+                <span class="field__label" data-i18n="backup.file">Fichier de sauvegarde (.veldra)</span>
+                <div class="row">
+                    <button class="btn btn--ghost" type="button" data-backup-pick data-i18n="backup.pick">Choisir le fichier…</button>
+                    <code class="code break" data-backup-file hidden></code>
+                </div>
+            </div>
+            <label class="field">
+                <span class="field__label" data-i18n="backup.password">Mot de passe de la sauvegarde</span>
+                <input class="input" name="password" type="password" autocomplete="off" required>
+            </label>
+            <fieldset class="backup-parts">
+                <legend class="field__label" data-i18n="backup.what">À remettre sur ce PC</legend>
+                <label class="check"><input type="checkbox" name="account" checked><span data-i18n="backup.partAccount">Le compte et sa clé (même pseudo, même mot de passe qu'avant)</span></label>
+                <label class="check"><input type="checkbox" name="settings" checked><span data-i18n="backup.partSettings">Les réglages et les sources du catalogue</span></label>
+                <label class="check"><input type="checkbox" name="secrets" checked><span data-i18n="backup.partSecrets">Les clés d'API et le mot de passe de la seedbox (dans le trousseau)</span></label>
+                <label class="check"><input type="checkbox" name="display" checked><span data-i18n="backup.partDisplay">Les préférences d'affichage (bureau, notes, fond d'écran)</span></label>
+            </fieldset>
+            <p class="muted" data-i18n="backup.replaceNote">Ce qui est restauré remplace ce qui existe déjà sur ce PC. Les dossiers introuvables ici sont laissés de côté.</p>
+            <p class="alert alert--danger" data-form-error hidden></p>
+            <div class="row">
+                <button class="btn btn--ghost" type="button" data-close data-i18n="common.cancel">Annuler</button>
+                <button class="btn btn--primary" type="submit" data-i18n="backup.restoreAction">Restaurer</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="update-dialog" aria-labelledby="update-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="update-title" data-i18n="maj.askTitle">Mise à jour prête</h2>
+    </div>
+    <div class="modal__body">
+        <p data-i18n="maj.ask">Une nouvelle version de Veldra Mesh est installée. Puis-je redémarrer maintenant ?</p>
+        <p class="muted" data-i18n="maj.askLater">Sinon, je vous le redemande dans 15 minutes, et la mise à jour se fera quand vous fermerez Veldra Mesh.</p>
+        <div class="row">
+            <button class="btn btn--ghost" type="button" data-update-later data-i18n="maj.later">Plus tard</button>
+            <button class="btn btn--primary" type="button" data-update-now data-i18n="maj.restartNow">Redémarrer maintenant</button>
+        </div>
+    </div>
+</dialog>
+
+<dialog class="modal modal--wide" id="fiche-dialog" aria-labelledby="fiche-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="fiche-title" data-i18n="cat.ficheTitle">Fiche</h2>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal__body" data-fiche-body></div>
+</dialog>
+
+<dialog class="modal" id="creator-dialog" aria-labelledby="creator-title">
+    <form class="creator" data-creator-form novalidate>
+        <div class="modal__head">
+            <h2 class="modal__title" id="creator-title" data-i18n="creator.title">Un mot pour le créateur</h2>
+            <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal__body">
+            <p class="creator__lead" data-i18n="creator.lead">Pas besoin de me faire de la pub ni de me remercier à tout prix, ce n'est pas le but : je n'ai rien fait d'extraordinaire.</p>
+            <p data-i18n="creator.bugs">Par contre, un bug, un truc bizarre, une idée ? N'hésitez surtout pas, c'est fait pour ça. Et si vous voulez juste dire merci, ça fait plaisir aussi, mais rien d'obligatoire.</p>
+            <p class="creator__anon muted"><svg class="icon icon--sm"><use href="#i-lock"/></svg><span data-i18n="creator.anon">Le message part sans votre pseudo : personne ne sait qui l'a écrit, et seul le créateur peut le lire. Il ne pourra donc pas vous répondre directement.</span></p>
+            <textarea class="input textarea" name="text" rows="6" maxlength="4000" data-i18n-placeholder="creator.placeholder" placeholder="Votre message…" aria-label="Votre message"></textarea>
+            <div class="creator__images" data-creator-images></div>
+            <label class="btn btn--ghost btn--sm creator__add">
+                <svg class="icon icon--sm"><use href="#i-clip"/></svg><span data-i18n="creator.addImage">Joindre une image (3 au plus)</span>
+                <input class="creator__file" type="file" accept="image/*" multiple data-creator-file>
+            </label>
+        </div>
+        <div class="modal__foot">
+            <button class="btn btn--ghost" type="button" data-close data-i18n="common.cancel">Annuler</button>
+            <button class="btn btn--primary" type="submit" data-creator-send><svg class="icon icon--sm"><use href="#i-send"/></svg><span data-i18n="creator.send">Envoyer</span></button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal modal--wide" id="creator-inbox-dialog" aria-labelledby="creator-inbox-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="creator-inbox-title" data-i18n="creator.inbox">Lettres reçues</h2>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal__body">
+        <ol class="creator-notes" data-creator-notes></ol>
+        <p class="muted" data-creator-empty data-i18n="creator.empty">Aucune lettre pour l'instant.</p>
+    </div>
+</dialog>
+
+<dialog class="modal" id="dm-new-dialog" aria-labelledby="dm-new-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="dm-new-title" data-i18n="dm.new">Nouveau message</h2>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal__body">
+        <input class="input" type="search" data-dm-filter data-i18n-placeholder="dm.filter" placeholder="Chercher un pseudo" aria-label="Chercher un pseudo">
+        <ul class="people people--pick" data-dm-people></ul>
+        <p class="muted" data-dm-nobody data-i18n="dm.nobody">Personne d'autre n'est joignable pour l'instant.</p>
+    </div>
+</dialog>
+
+<dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
+    <form method="dialog">
+        <div class="modal__head">
+            <h2 class="modal__title" id="remove-title" data-i18n="dl.removeTitle">Retirer ce téléchargement ?</h2>
+        </div>
+        <div class="modal__body">
+            <p class="break" data-remove-name></p>
+            <label class="check">
+                <input type="checkbox" name="files">
+                <span data-i18n="dl.removeFiles">Supprimer aussi les fichiers téléchargés</span>
+            </label>
+        </div>
+        <div class="modal__foot">
+            <button class="btn btn--ghost" value="cancel" data-i18n="common.cancel">Annuler</button>
+            <button class="btn btn--danger" value="confirm" data-i18n="dl.remove">Retirer</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="wish-dialog" aria-labelledby="wish-title">
+    <div class="modal__head">
+        <h2 class="modal__title" id="wish-title" data-i18n="wish.new">Faire une demande</h2>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal__body form">
+        <p class="field__help" data-i18n="wish.searchHelp">Cherchez le film ou la série sur TMDB, puis choisissez-le.</p>
+        <input class="input" type="search" data-wish-search data-i18n-placeholder="wish.searchPlaceholder" placeholder="Titre du film ou de la série…" aria-label="Titre du film ou de la série">
+        <ul class="wish-found" data-wish-found></ul>
+    </div>
+</dialog>
+<dialog class="modal" id="share-dialog" aria-labelledby="share-title">
+    <form class="form" method="dialog" data-form="share" novalidate>
+        <div class="modal__head">
+            <h2 class="modal__title" id="share-title" data-i18n="shares.add">Ajouter un partage</h2>
+            <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal__body form">
+            <div class="field">
+                <span class="field__label" data-i18n="shares.folder">Dossier</span>
+                <div class="row">
+                    <input class="input" name="path" readonly required>
+                    <button class="btn btn--ghost" type="button" data-share-pick data-i18n="set.choose">Choisir…</button>
+                </div>
+            </div>
+            <div class="field">
+                <span class="field__label" data-i18n="shares.torrentLabel">Fichier .torrent existant (facultatif)</span>
+                <div class="row">
+                    <input class="input" name="torrent" readonly data-i18n-placeholder="shares.torrentNone" placeholder="Aucun : Veldra Mesh crée le torrent">
+                    <button class="btn btn--ghost" type="button" data-share-torrent data-i18n="set.choose">Choisir…</button>
+                    <button class="icon-btn" type="button" data-share-torrent-clear data-i18n-title="shares.torrentClear" title="Ne pas utiliser ce .torrent" aria-label="Ne pas utiliser ce .torrent"><svg class="icon icon--sm"><use href="#i-close"/></svg></button>
+                </div>
+                <p class="field__help" data-i18n="shares.torrentHelp">Si ce dossier a déjà un .torrent, Veldra Mesh vérifie seulement les fichiers et le partage en public : il en garde une copie sans tracker ni mode privé, l'original n'est pas modifié.</p>
+            </div>
+            <label class="field">
+                <span class="field__label" data-i18n="shares.titleLabel">Titre affiché</span>
+                <input class="input" name="title" maxlength="200" data-i18n-placeholder="shares.titleHint" placeholder="Nom du dossier si vide">
+            </label>
+            <label class="field">
+                <span class="field__label" data-i18n="cat.category">Catégorie</span>
+                <select class="input select" name="category" data-category-select></select>
+            </label>
+            <label class="field">
+                <span class="field__label" data-i18n="shares.description">Description</span>
+                <textarea class="input textarea" name="description" maxlength="2000" rows="4"></textarea>
+            </label>
+            <p class="field__help" data-i18n="shares.responsible">Je prends connaissance que je suis responsable de mes partages.</p>
+        </div>
+        <div class="modal__foot">
+            <button class="btn btn--ghost" type="button" data-close data-i18n="common.cancel">Annuler</button>
+            <button class="btn btn--primary" type="submit" value="save" data-i18n="common.save">Enregistrer</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="seedbox-dialog" aria-labelledby="seedbox-title">
+    <form class="form" method="dialog" data-form="seedbox" novalidate>
+        <div class="modal__head">
+            <h2 class="modal__title" id="seedbox-title" data-i18n="seedbox.dialogTitle">Ma seedbox</h2>
+            <button class="icon-btn" type="button" data-close data-i18n-title="common.close" title="Fermer" aria-label="Fermer"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="modal__body form">
+            <label class="field">
+                <span class="field__label" data-i18n="seedbox.kind">Logiciel de la seedbox</span>
+                <select class="input select" name="kind">
+                    <option value="qbittorrent">qBittorrent (WebUI)</option>
+                    <option value="transmission">Transmission (RPC)</option>
+                    <option value="deluge">Deluge (web)</option>
+                </select>
+            </label>
+            <label class="field">
+                <span class="field__label" data-i18n="seedbox.url">Adresse de l'interface web</span>
+                <input class="input" name="url" required autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://ma-seedbox.example:8080/">
+                <span class="field__help" data-seedbox-url-help></span>
+            </label>
+            <label class="field" data-seedbox-user>
+                <span class="field__label" data-i18n="seedbox.username">Identifiant</span>
+                <input class="input" name="username" autocomplete="off" spellcheck="false" maxlength="200">
+            </label>
+            <label class="field">
+                <span class="field__label" data-i18n="seedbox.password">Mot de passe</span>
+                <input class="input" name="password" type="password" autocomplete="new-password" maxlength="1024">
+                <span class="field__help" data-i18n="seedbox.passwordHelp">Rangé dans le trousseau du système, jamais dans un fichier ni envoyé ailleurs qu'à votre seedbox.</span>
+            </label>
+            <p class="field__error" data-seedbox-http hidden data-i18n="seedbox.httpWarning">Adresse en http:// : le mot de passe et les échanges passent en clair sur Internet. Préférez https:// si votre seedbox le permet.</p>
+        </div>
+        <div class="modal__foot">
+            <button class="btn btn--ghost seedbox__forget" type="button" data-seedbox-forget hidden data-i18n="seedbox.forget">Oublier cette seedbox</button>
+            <button class="btn btn--ghost" type="button" data-close data-i18n="common.cancel">Annuler</button>
+            <button class="btn btn--primary" type="submit" data-i18n="seedbox.saveTest">Enregistrer et tester</button>
+        </div>
+    </form>
+</dialog>
+
+<div class="toasts" aria-live="polite" data-toasts></div>
+</body>
+</html>

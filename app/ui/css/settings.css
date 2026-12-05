@@ -1,0 +1,101 @@
+/* Réglages : sommaire à gauche, sections à droite. */
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.settings-nav { position: sticky; top: 0; display: grid; gap: 2px; }
+.settings-nav__link { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--color-text-muted); font-size: 0.92rem; }
+.settings-nav__link:hover { color: var(--color-text); background-color: var(--color-surface); }
+.settings-nav__link[aria-current="true"] { color: var(--color-text); background-color: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+/* Une page par rubrique : seule la rubrique choisie est affichée. */
+.settings-sections { display: grid; gap: var(--space-6); max-width: 860px; }
+
+/* Sources du catalogue */
+.source-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.source-list:empty { display: none; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-background); }
+.source__name { font-weight: 600; }
+.source__meta { grid-column: 1; font-size: 0.82rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.source__actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--space-2); }
+
+.section { display: grid; gap: var(--space-5); scroll-margin-top: var(--space-4); }
+.section__head { display: grid; gap: var(--space-1); }
+.section__title { font-size: 1.15rem; }
+.section__text { color: var(--color-text-muted); font-size: 0.9rem; }
+.section__group { display: grid; gap: var(--space-4); padding-top: var(--space-5); border-top: 1px solid var(--color-border); }
+.section__group-title { font-size: 0.95rem; }
+
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-6); align-items: center; }
+.setting__label { font-weight: 600; font-size: 0.92rem; }
+.setting__help { grid-column: 1; font-size: 0.82rem; color: var(--color-text-muted); }
+.setting__control { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+
+.form--inline { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; }
+.form--inline .btn { justify-self: start; }
+.form--inline .form__wide { grid-column: 1 / -1; }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.row .input { flex: 1; min-width: 200px; }
+
+.swatches { display: flex; gap: var(--space-2); }
+.swatch { position: relative; }
+.swatch input { position: absolute; opacity: 0; }
+.swatch span { display: block; width: 28px; height: 28px; border-radius: var(--radius-full); border: 2px solid var(--color-surface); box-shadow: 0 0 0 1px var(--color-border); cursor: pointer; transition: box-shadow var(--duration-base) var(--easing); }
+.swatch input:checked + span { box-shadow: 0 0 0 2px var(--color-text); }
+.swatch input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.swatch[data-accent-swatch="bleu"] span { background-color: var(--accent-bleu); }
+.swatch[data-accent-swatch="turquoise"] span { background-color: var(--accent-turquoise); }
+.swatch[data-accent-swatch="violet"] span { background-color: var(--accent-violet); }
+.swatch[data-accent-swatch="rose"] span { background-color: var(--accent-rose); }
+.swatch[data-accent-swatch="orange"] span { background-color: var(--accent-orange); }
+.swatch[data-accent-swatch="vert"] span { background-color: var(--accent-vert); }
+
+.api-key { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-background); }
+.api-key__head { display: flex; align-items: center; gap: var(--space-3); }
+.api-key__name { font-weight: 600; }
+.api-key__help { font-size: 0.82rem; color: var(--color-text-muted); }
+
+.danger-zone { border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border)); }
+.danger-zone .section__title { color: var(--color-danger); }
+
+.range-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.break { word-break: break-all; }
+
+@media (max-width: 900px) {
+    .settings-layout { grid-template-columns: 1fr; }
+    .settings-nav { position: static; display: flex; flex-wrap: wrap; }
+}
+
+.section .form > .btn,
+.section__group > .btn { justify-self: start; }
+.code.break { display: inline-block; max-width: 100%; }
+.api-key .field__help:empty { display: none; }
+.source__category { width: auto; min-width: 9rem; padding-block: var(--space-1); }
+.api-key__create { margin-inline-start: auto; }
+
+/* Mises à jour */
+.maj { display: grid; gap: var(--space-4); }
+.maj__creator { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.maj__title { font-size: 1rem; }
+.maj__ok { color: var(--color-success); }
+.maj__creator .input { flex: 1; min-width: 0; font-family: var(--font-mono); }
+
+/* VPN : bandeau d'état (avertissement, protégé, coupé). */
+.vpn-alert { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-4); border: 1px solid; border-radius: var(--radius-md); }
+.vpn-alert[hidden] { display: none; }
+.vpn-alert .icon { flex: none; width: 28px; height: 28px; }
+.vpn-alert strong { display: block; margin-bottom: var(--space-1); font-size: 1rem; }
+.vpn-alert p { color: var(--color-text-muted); }
+.vpn-alert--danger { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background-color: color-mix(in srgb, var(--color-danger) 12%, transparent); }
+.vpn-alert--ok { color: var(--color-success); border-color: color-mix(in srgb, var(--color-success) 45%, transparent); background-color: color-mix(in srgb, var(--color-success) 10%, transparent); }
+.maj__creator .maj__notes { width: 100%; min-height: 220px; font-family: var(--font-sans); line-height: 1.5; }
+.maj__count { justify-self: end; }
+.maj__latest-notes { white-space: pre-line; }
+
+/* VPN : tunnels WireGuard importés */
+.vpn-wg__title { margin: 0; font-size: 1rem; }
+.vpn-wg__list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.vpn-wg__item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.vpn-wg__item--used { border-color: var(--color-success); }
+.vpn-wg__name { font-weight: 600; }
+.vpn-wg__meta { flex: 1; min-width: 0; color: var(--color-text-muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.vpn-advanced__summary { cursor: pointer; font-weight: 600; color: var(--color-text-muted); }
+.backup-parts { display: grid; gap: var(--space-3); border: 0; padding: 0; margin: 0; }
+.backup-parts legend { margin-bottom: var(--space-3); }
+.source-x { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3); border: 1px dashed var(--color-border); border-radius: var(--radius-md); }

@@ -1,0 +1,33 @@
+// Vérifie que chaque texte de l'interface existe en français et en anglais.
+// Lancement : node app/ui/tests/i18n-check.mjs
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const ui = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { fr: frBase } = await import(join(ui, 'js/locales/fr.js'));
+const { en: enBase } = await import(join(ui, 'js/locales/en.js'));
+const { frHome } = await import(join(ui, 'js/locales/fr-home.js'));
+const { enHome } = await import(join(ui, 'js/locales/en-home.js'));
+const { frServeur } = await import(join(ui, 'js/locales/fr-serveur.js'));
+const { enServeur } = await import(join(ui, 'js/locales/en-serveur.js'));
+const fr = { ...frBase, ...frHome, ...frServeur };
+const en = { ...enBase, ...enHome, ...enServeur };
+
+const html = readFileSync(join(ui, 'index.html'), 'utf8');
+const htmlKeys = [...html.matchAll(/data-i18n(?:-placeholder|-title)?="([^"]+)"/g)].map((m) => m[1]);
+
+const jsKeys = readdirSync(join(ui, 'js'), { recursive: true })
+    .filter((f) => f.endsWith('.js') && !f.startsWith('locales'))
+    .flatMap((f) => [...readFileSync(join(ui, 'js', f), 'utf8').matchAll(/\bt\('([^'$]+)'/g)].map((m) => m[1]));
+
+const missing = [
+    ...htmlKeys.filter((k) => !(k in en)).map((k) => `en (html) : ${k}`),
+    ...jsKeys.filter((k) => !(k in fr)).map((k) => `fr (js) : ${k}`),
+    ...Object.keys(fr).filter((k) => !(k in en)).map((k) => `en : ${k}`),
+];
+if (missing.length) {
+    console.error(`Traductions manquantes :\n  ${missing.join('\n  ')}`);
+    process.exit(1);
+}
+console.log(`OK : ${new Set(htmlKeys).size} clés HTML, ${Object.keys(fr).length} clés JS, ${Object.keys(en).length} clés anglaises.`);

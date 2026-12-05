@@ -1,0 +1,53 @@
+/* Applications du bureau : calculatrice, horloge, météo, démineur. */
+
+/* Calculatrice */
+.calc { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--space-3); height: 100%; outline: none; }
+.calc__display { display: grid; justify-items: end; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-background); overflow: hidden; }
+.calc__expr { max-width: 100%; font-size: 0.85rem; color: var(--color-text-muted); overflow-wrap: anywhere; text-align: end; }
+.calc__screen { font-size: 1.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.calc__pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
+.calc__key { min-height: 44px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font: inherit; font-size: 1.05rem; color: var(--color-text); background: var(--color-surface); cursor: pointer; }
+.calc__key:hover { border-color: var(--color-primary); }
+.calc__key--op { color: var(--color-primary); font-weight: 700; }
+.calc__key--eq { color: var(--color-on-solid); background: var(--color-primary); }
+.calc__history { margin: 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--color-text-muted); text-align: end; overflow: auto; }
+
+/* Horloge */
+.clock { display: grid; gap: var(--space-4); align-content: start; }
+.clock__tabs { justify-self: start; }
+.clock__world { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.clock__city { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-3); align-items: baseline; padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }
+.clock__day { font-size: 0.8rem; color: var(--color-text-muted); text-transform: capitalize; }
+.clock__time { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.clock__panel { display: grid; gap: var(--space-3); justify-items: center; }
+.clock__big { font-size: 2.6rem; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.clock__buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); }
+.clock__input { width: 72px; }
+.clock__laps { margin: 0; padding-inline-start: var(--space-6); max-height: 140px; overflow: auto; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+
+/* Météo */
+.weather { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.weather__now { display: flex; align-items: center; gap: var(--space-4); }
+.weather__big-symbol { font-size: 3rem; line-height: 1; }
+.weather__temp { font-size: 2rem; }
+.weather__week { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.weather__day { display: grid; justify-items: center; gap: 2px; padding: var(--space-2) var(--space-1); border-radius: var(--radius-sm); background: var(--color-surface); font-size: 0.8rem; }
+.weather__name { text-transform: capitalize; color: var(--color-text-muted); }
+.weather__symbol { font-size: 1.4rem; }
+.weather__range { font-variant-numeric: tabular-nums; }
+
+/* Démineur */
+.mines { display: grid; gap: var(--space-3); justify-items: center; }
+.mines__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
+.mines__level { width: auto; min-height: 32px; }
+.mines__count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.mines__board { --cols: 9; display: grid; grid-template-columns: repeat(var(--cols), 26px); gap: 2px; max-width: 100%; overflow: auto; user-select: none; }
+.mines__cell { width: 26px; height: 26px; padding: 0; border: 1px solid var(--color-border); border-radius: 2px; font: inherit; font-size: 0.8rem; font-weight: 700; color: var(--color-text); background: var(--color-surface-raised); cursor: pointer; }
+.mines__cell:hover { border-color: var(--color-primary); }
+.mines__cell--open { background: var(--color-background); cursor: default; }
+.mines__cell--boom { background: var(--color-danger); }
+.mines__cell[data-near="1"] { color: var(--cat-film); }
+.mines__cell[data-near="2"] { color: var(--cat-jeu); }
+.mines__cell[data-near="3"] { color: var(--color-danger); }
+.mines__cell[data-near="4"] { color: var(--cat-serie); }
+.mines__cell[data-near="5"], .mines__cell[data-near="6"], .mines__cell[data-near="7"], .mines__cell[data-near="8"] { color: var(--color-warning); }

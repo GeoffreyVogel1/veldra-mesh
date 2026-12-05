@@ -1,0 +1,41 @@
+/* Page « Maillage » : toile animée des Veldra connectés (js/mesh.js). */
+.mesh-view {
+    --mesh-node: var(--color-primary);
+    --mesh-me: var(--color-accent);
+    --mesh-relay: var(--color-success);
+    --mesh-link: var(--color-text-muted);
+    --mesh-pulse: var(--color-accent);
+}
+
+.mesh-legend { display: flex; margin: 0; padding: 0; list-style: none; gap: var(--space-4); color: var(--color-text-muted); font-size: 0.85rem; }
+.mesh-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.mesh-legend__dot {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-full);
+    background-color: var(--mesh-node);
+    box-shadow: 0 0 0 4px var(--color-glow);
+}
+.mesh-legend__dot--me { background-color: var(--mesh-me); }
+.mesh-legend__dot--relay { border-radius: 2px; background-color: var(--mesh-relay); transform: rotate(45deg) scale(0.85); }
+
+.mesh-box {
+    position: relative;
+    height: calc(100vh - var(--topbar-height) - 16rem);
+    min-height: 320px;
+    padding: 0;
+    overflow: hidden;
+    background: radial-gradient(circle at center, var(--color-glow), transparent 70%), var(--color-surface);
+}
+.mesh-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
+.mesh-canvas[data-hover="true"] { cursor: grab; }
+.mesh-canvas[data-dragging="true"] { cursor: grabbing; }
+
+.mesh-alone {
+    position: absolute;
+    inset: auto var(--space-6) var(--space-6);
+    color: var(--color-text-muted);
+    font-size: 0.9rem;
+    text-align: center;
+    pointer-events: none;
+}

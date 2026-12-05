@@ -1,0 +1,257 @@
+//! Démarrage automatique du service, sans droits administrateur.
+//!
+//! - Linux : service systemd de l'utilisateur, relancé s'il s'arrête, et
+//!   démarré avec le PC grâce au « lingering » (sinon à l'ouverture de session).
+//!   Sans systemd : fichier de démarrage automatique du bureau (XDG).
+//! - Windows : entrée « Run » du registre de l'utilisateur, lancée à chaque
+//!   ouverture de session ; le client relance le service s'il ne répond plus.
+//!
+//! L'icône de la barre (`veldra --barre`) est inscrite et retirée avec lui.
+
+use std::io;
+use std::path::Path;
+
+mod barre;
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use std::fs;
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    const UNIT: &str = "veldrad.service";
+
+    fn unit_path() -> io::Result<PathBuf> {
+        let dir = dirs::config_dir()
+            .ok_or_else(|| io::Error::other("dossier de configuration introuvable"))?;
+        Ok(dir.join("systemd/user").join(UNIT))
+    }
+
+    fn systemctl(args: &[&str]) -> io::Result<()> {
+        let ok = Command::new("systemctl")
+            .arg("--user")
+            .args(args)
+            .status()?
+            .success();
+        if ok {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "systemctl --user {} a échoué",
+                args.join(" ")
+            )))
+        }
+    }
+
+    fn install_systemd(exe: &Path) -> io::Result<()> {
+        let unit = format!(
+            "[Unit]\nDescription=Veldra, service de partage pair-à-pair\nAfter=network-online.target\n\n\
+             [Service]\nExecStart=\"{}\" run\nRestart=always\nRestartSec=5\nNice=5\n\n\
+             [Install]\nWantedBy=default.target\n",
+            exe.display()
+        );
+        let path = unit_path()?;
+        fs::create_dir_all(path.parent().expect("chemin avec parent"))?;
+        fs::write(&path, unit)?;
+        systemctl(&["daemon-reload"])?;
+        systemctl(&["enable", "--now", UNIT])?;
+        systemctl(&["restart", UNIT])?;
+        // Démarrage avec le PC, avant toute ouverture de session. Refusé sur
+        // certains systèmes : le service démarrera alors à la connexion.
+        if let Ok(user) = std::env::var("USER") {
+            let _ = Command::new("loginctl")
+                .args(["enable-linger", &user])
+                .status();
+        }
+        Ok(())
+    }
+
+    fn desktop_path() -> io::Result<PathBuf> {
+        let dir = dirs::config_dir()
+            .ok_or_else(|| io::Error::other("dossier de configuration introuvable"))?;
+        Ok(dir.join("autostart/veldrad.desktop"))
+    }
+
+    /// Repli sans systemd : lancement à l'ouverture de session par le bureau.
+    fn install_desktop(exe: &Path) -> io::Result<()> {
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Veldra (service)\nExec=\"{}\" run\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+            exe.display()
+        );
+        let path = desktop_path()?;
+        fs::create_dir_all(path.parent().expect("chemin avec parent"))?;
+        fs::write(path, entry)?;
+        Command::new(exe)
+            .arg("run")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+
+    pub fn install(exe: &Path) -> io::Result<()> {
+        install_systemd(exe).or_else(|_| install_desktop(exe))
+    }
+
+    /// Retire le démarrage automatique sans arrêter le service en cours.
+    pub fn disable() -> io::Result<()> {
+        let _ = systemctl(&["disable", UNIT]);
+        let desktop = desktop_path()?;
+        if desktop.exists() {
+            fs::remove_file(desktop)?;
+        }
+        Ok(())
+    }
+
+    /// Démarre le service. Inscrit dans systemd, c'est systemd qui le lance :
+    /// une instance lancée à côté prendrait ses ports, et le service de
+    /// systemd échouerait en boucle (« Address already in use »).
+    pub fn start(exe: &Path) -> io::Result<()> {
+        if unit_path().is_ok_and(|p| p.exists()) {
+            let _ = systemctl(&["reset-failed", UNIT]);
+            if systemctl(&["start", UNIT]).is_ok() {
+                return Ok(());
+            }
+        }
+        Command::new(exe)
+            .arg("run")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+
+    /// Le service suivi par systemd y est arrêté, sinon systemd le relance.
+    pub fn stop() {
+        let _ = systemctl(&["stop", UNIT]);
+    }
+
+    pub fn uninstall() -> io::Result<()> {
+        let _ = systemctl(&["disable", "--now", UNIT]);
+        for path in [unit_path()?, desktop_path()?] {
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
+        let _ = systemctl(&["daemon-reload"]);
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::io;
+    use std::os::windows::process::CommandExt;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    pub(super) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const VALUE: &str = "Veldra";
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    pub(super) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    pub fn install(exe: &Path) -> io::Result<()> {
+        let command = format!("\"{}\" run", exe.display());
+        let ok = Command::new("reg")
+            .args([
+                "add", RUN_KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &command, "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()?
+            .success();
+        if !ok {
+            return Err(io::Error::other(
+                "inscription au démarrage de Windows impossible",
+            ));
+        }
+        start(exe)
+    }
+
+    pub fn start(exe: &Path) -> io::Result<()> {
+        Command::new(exe)
+            .arg("run")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+    }
+
+    pub fn disable() -> io::Result<()> {
+        uninstall()
+    }
+
+    pub fn stop() {}
+
+    pub fn uninstall() -> io::Result<()> {
+        let _ = Command::new("reg")
+            .args(["delete", RUN_KEY, "/v", VALUE, "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod imp {
+    use std::io;
+    use std::path::Path;
+
+    pub fn install(_exe: &Path) -> io::Result<()> {
+        Err(io::Error::other(
+            "démarrage automatique non pris en charge sur ce système",
+        ))
+    }
+
+    pub fn uninstall() -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn disable() -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn stop() {}
+
+    pub fn start(exe: &Path) -> io::Result<()> {
+        std::process::Command::new(exe)
+            .arg("run")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+}
+
+/// Inscrit le service au démarrage et le lance tout de suite. L'icône de la
+/// barre est un plus : son échec ne fait pas échouer l'inscription.
+pub fn install(exe: &Path) -> io::Result<()> {
+    imp::install(exe)?;
+    let _ = barre::install(exe);
+    Ok(())
+}
+
+pub fn uninstall() -> io::Result<()> {
+    let _ = barre::remove();
+    imp::uninstall()
+}
+
+pub fn disable() -> io::Result<()> {
+    let _ = barre::remove();
+    imp::disable()
+}
+
+/// Avant l'arrêt du service : le superviseur ne doit pas le relancer.
+pub fn stop() {
+    imp::stop()
+}
+
+/// Lance le service maintenant, sans toucher au démarrage automatique.
+pub fn start(exe: &Path) -> io::Result<()> {
+    imp::start(exe)
+}

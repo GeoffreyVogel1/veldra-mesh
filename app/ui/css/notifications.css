@@ -1,0 +1,22 @@
+/* Notifications de l'accueil : cloche de la barre des tâches et panneau. */
+.os-tray__bell { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--radius-md); background: none; color: var(--os-text); cursor: pointer; }
+.os-tray__bell:hover, .os-tray__bell[aria-expanded="true"] { background: var(--os-selected); }
+.os-tray__bell--unread .icon { color: var(--color-primary); animation: os-bell 1.8s var(--easing) 2; }
+@keyframes os-bell { 0%, 60%, 100% { rotate: 0deg; } 10%, 30% { rotate: 14deg; } 20%, 40% { rotate: -14deg; } }
+.os-tray__count { position: absolute; top: 1px; right: 0; min-width: 17px; padding: 0 4px; border-radius: var(--radius-full); background: var(--color-danger); color: var(--color-on-solid); font-size: 0.68rem; font-weight: 700; line-height: 17px; text-align: center; }
+
+.os-notifs { position: absolute; right: var(--space-3); bottom: 60px; z-index: 10001; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-2); width: min(400px, calc(100% - 2 * var(--space-3))); max-height: min(70vh, 560px); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--os-text) 12%, transparent); border-radius: var(--radius-lg); color: var(--os-text); background: color-mix(in srgb, var(--os-solid) 94%, transparent); backdrop-filter: blur(28px) saturate(150%); box-shadow: var(--shadow-lg); animation: os-open var(--duration-base) var(--easing); }
+.os:not(.os--glass) .os-notifs { background: var(--os-solid); backdrop-filter: none; }
+.os[data-taskbar="top"] .os-notifs { top: 60px; bottom: auto; }
+.os-notifs__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-inline: var(--space-1); }
+.os-notifs__list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; overflow: auto; }
+.os-notifs__empty { padding: var(--space-4) var(--space-2); color: color-mix(in srgb, var(--os-text) 70%, transparent); text-align: center; }
+.os-notif { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--radius-md); }
+.os-notif:hover { background: var(--os-selected); }
+.os-notif__main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); flex: 1; min-width: 0; padding: var(--space-2); border: 0; background: none; color: inherit; font: inherit; font-size: 0.86rem; text-align: start; cursor: pointer; }
+.os-notif__icon { grid-row: span 2; align-self: center; color: var(--color-primary); }
+.os-notif__text { overflow-wrap: anywhere; }
+.os-notif__time { font-size: 0.75rem; opacity: 0.7; }
+.os-notif--unread .os-notif__text { font-weight: 600; }
+.os-notif__remove { opacity: 0; }
+.os-notif:hover .os-notif__remove, .os-notif__remove:focus-visible { opacity: 1; }

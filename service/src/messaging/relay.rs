@@ -1,0 +1,353 @@
+//! Échanges entre services : envoi du courrier, relève des présences, du
+//! courrier en attente et des derniers messages des salons.
+//!
+//! Un service derrière une box fermée ne peut pas être joint : il envoie donc
+//! lui-même ses présences aux autres et vient relever ce qui l'attend.
+
+use std::collections::HashSet;
+use std::net::SocketAddrV4;
+use std::sync::Arc;
+use std::time::Duration;
+
+use veldra_core::messaging::ChatMessage;
+
+use super::directory::Route;
+use super::public::{Envelope, Presences};
+use super::{now, Letter, Messaging};
+use crate::peers::PeerList;
+
+const EXCHANGE_EVERY: Duration = Duration::from_secs(30);
+const FIRST_EXCHANGE_AFTER: Duration = Duration::from_secs(15);
+const DELIVER_EVERY: Duration = Duration::from_secs(15);
+const MAX_PEERS: usize = 50;
+const MAX_REPLY: usize = 16 * 1024 * 1024;
+
+pub fn start(rt: &tokio::runtime::Handle, m: Arc<Messaging>, peers: PeerList, port: u16) {
+    let Ok(client) = crate::safe_http::peer_client(Duration::from_secs(10), Duration::from_secs(4))
+    else {
+        return;
+    };
+    rt.spawn(deliver_loop(m.clone(), client.clone()));
+    rt.spawn(exchange_loop(m, client, peers, port));
+}
+
+async fn deliver_loop(m: Arc<Messaging>, client: reqwest::Client) {
+    loop {
+        let _ = tokio::time::timeout(DELIVER_EVERY, m.wake.notified()).await;
+        deliver_due(&m, &client).await;
+    }
+}
+
+/// Tente d'envoyer tout ce qui est dû.
+async fn deliver_due(m: &Messaging, client: &reqwest::Client) {
+    let now = now();
+    let due = match m.store.lock().map(|s| s.due(now)) {
+        Ok(Ok(due)) => due,
+        _ => return,
+    };
+    for pending in due {
+        let Ok(letter) = serde_json::from_str::<Letter>(&pending.letter) else {
+            drop_letter(m, pending.id);
+            continue;
+        };
+        let sent = match m.route_for(&pending) {
+            Some((_, Route::Local)) => {
+                m.receive(letter);
+                true
+            }
+            Some((node, Route::Direct(addr))) => push(m, client, addr, &node, &letter).await,
+            None => false,
+        };
+        if let Ok(store) = m.store.lock() {
+            let _ = if sent {
+                store.delivered(pending.id)
+            } else {
+                store.retry_later(pending.id, pending.tries, now)
+            };
+        }
+    }
+}
+
+fn drop_letter(m: &Messaging, id: i64) {
+    if let Ok(store) = m.store.lock() {
+        let _ = store.delivered(id);
+    }
+}
+
+async fn push(
+    m: &Messaging,
+    client: &reqwest::Client,
+    addr: SocketAddrV4,
+    node: &str,
+    letter: &Letter,
+) -> bool {
+    if !m.may_call(*addr.ip()) {
+        return false;
+    }
+    let Some(sealed) = m.seal_for(node, letter) else {
+        return false;
+    };
+    client
+        .post(format!("http://{addr}/v1/courrier"))
+        .json(&Envelope { sealed })
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+
+async fn exchange_loop(m: Arc<Messaging>, client: reqwest::Client, peers: PeerList, port: u16) {
+    // Salons déjà relevés chez chaque service, pour ne pas tout redemander.
+    let mut fetched: HashSet<(SocketAddrV4, String)> = HashSet::new();
+    tokio::time::sleep(FIRST_EXCHANGE_AFTER).await;
+    loop {
+        let now = now();
+        if let Ok(mut d) = m.directory.lock() {
+            d.prune(now);
+        }
+        let mine = m.presences(port);
+        if !mine.users.is_empty() {
+            let rooms = m
+                .directory
+                .lock()
+                .map(|d| d.local_rooms())
+                .unwrap_or_default();
+            let mut targets: Vec<SocketAddrV4> =
+                peers.read().map(|p| p.clone()).unwrap_or_default();
+            targets.extend(
+                m.directory
+                    .lock()
+                    .map(|d| d.remote_routes())
+                    .unwrap_or_default(),
+            );
+            targets.retain(|t| m.may_call(*t.ip()) && t.port() != 0);
+            targets.sort();
+            targets.dedup();
+            let mut tasks = tokio::task::JoinSet::new();
+            for peer in targets.into_iter().take(MAX_PEERS) {
+                let (m, client) = (m.clone(), client.clone());
+                let mine = serde_json::to_value(&mine).unwrap_or_default();
+                let rooms: Vec<String> = rooms
+                    .iter()
+                    .filter(|r| !fetched.contains(&(peer, (*r).clone())))
+                    .cloned()
+                    .collect();
+                tasks.spawn(async move {
+                    let ok = exchange(&m, &client, peer, &mine, &rooms).await;
+                    (peer, if ok { rooms } else { Vec::new() })
+                });
+            }
+            while let Some(Ok((peer, rooms))) = tasks.join_next().await {
+                fetched.extend(rooms.into_iter().map(|r| (peer, r)));
+            }
+        }
+        tokio::time::sleep(EXCHANGE_EVERY).await;
+    }
+}
+
+/// Un échange complet avec un service. Faux s'il ne répond pas.
+async fn exchange(
+    m: &Messaging,
+    client: &reqwest::Client,
+    peer: SocketAddrV4,
+    mine: &serde_json::Value,
+    rooms: &[String],
+) -> bool {
+    let Ok(theirs) = get::<Presences>(client, &format!("http://{peer}/v1/presence")).await else {
+        return false;
+    };
+    m.merge(peer, theirs);
+    let _ = client
+        .post(format!("http://{peer}/v1/presence"))
+        .json(mine)
+        .send()
+        .await;
+
+    let me = m.node_hex.clone();
+    if let Ok(env) = get::<Envelope>(client, &format!("http://{peer}/v1/attente?noeud={me}")).await
+    {
+        for letter in m.open_from::<Vec<Letter>>(&env.sealed).unwrap_or_default() {
+            m.receive(letter);
+        }
+    }
+    for room in rooms {
+        let url = format!("http://{peer}/v1/salon?noeud={me}&salon={room}");
+        if let Ok(env) = get::<Envelope>(client, &url).await {
+            for message in m
+                .open_from::<Vec<ChatMessage>>(&env.sealed)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|msg| &msg.room == room)
+            {
+                m.receive(Letter::Chat {
+                    message: Box::new(message),
+                });
+            }
+        }
+    }
+    true
+}
+
+async fn get<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+) -> anyhow::Result<T> {
+    let mut resp = client.get(url).send().await?.error_for_status()?;
+    let mut raw = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        raw.extend_from_slice(&chunk);
+        anyhow::ensure!(raw.len() <= MAX_REPLY, "réponse trop lourde");
+    }
+    Ok(serde_json::from_slice(&raw)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veldra_core::messaging::{DirectMessage, Presence};
+    use veldra_core::Identity;
+
+    /// Un service de test : sa messagerie et son serveur public.
+    fn service() -> (Arc<Messaging>, SocketAddrV4) {
+        let m = Messaging::in_memory();
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = match server.server_addr() {
+            tiny_http::ListenAddr::IP(std::net::SocketAddr::V4(v4)) => v4,
+            _ => unreachable!(),
+        };
+        let m2 = m.clone();
+        std::thread::spawn(move || {
+            for mut request in server.incoming_requests() {
+                if let Some(r) = super::super::public::handle(&m2, &mut request) {
+                    let _ = request.respond(r);
+                }
+            }
+        });
+        (m, addr)
+    }
+
+    fn sign_in(m: &Messaging, id: &Identity, pseudo: &str) {
+        let p = Presence::new(id, pseudo, "fr", m.node_hex(), now());
+        m.set_presence(p, true).unwrap();
+    }
+
+    #[test]
+    fn chat_et_message_prive_entre_deux_pc() {
+        let (a, addr_a) = service();
+        let (b, addr_b) = service();
+        let (alice, bob) = (Identity::generate(), Identity::generate());
+        sign_in(&a, &alice, "alice");
+        sign_in(&b, &bob, "bob");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let client = reqwest::Client::new();
+        let rooms = vec!["fr".to_owned()];
+
+        // Un message de Bob écrit avant que les deux PC se trouvent.
+        let early = ChatMessage::new(&bob, "bob", "fr", "déjà là", None, now()).unwrap();
+        b.post_chat(early).unwrap();
+
+        // A trouve B au rendez-vous : chacun connaît alors l'autre.
+        let mine = serde_json::to_value(a.presences(addr_a.port())).unwrap();
+        assert!(rt.block_on(exchange(&a, &client, addr_b, &mine, &rooms)));
+        assert_eq!(a.directory.lock().unwrap().remote_nodes_in("fr").len(), 1);
+        assert_eq!(b.directory.lock().unwrap().remote_nodes_in("fr").len(), 1);
+        // L'historique du salon a été relevé.
+        assert_eq!(a.rooms.lock().unwrap().recent("fr", now()).len(), 1);
+
+        // Chat : Alice écrit, le message arrive chez Bob.
+        let hello = ChatMessage::new(&alice, "alice", "fr", "bonjour", None, now()).unwrap();
+        a.post_chat(hello).unwrap();
+        rt.block_on(deliver_due(&a, &client));
+        let texts: Vec<String> = b
+            .rooms
+            .lock()
+            .unwrap()
+            .recent("fr", now())
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(texts[..2], ["déjà là", "bonjour"]);
+
+        // Pièce jointe : un .torrent passe avec le message, intact.
+        let torrent = b"d4:infod4:name1:xee";
+        let file = veldra_core::attachment::Attachment::new(
+            "x.torrent",
+            "application/x-bittorrent",
+            torrent,
+        )
+        .unwrap();
+        let with_file =
+            ChatMessage::with_attachment(&alice, "alice", "fr", "", None, Some(file), now())
+                .unwrap();
+        a.post_chat(with_file).unwrap();
+        rt.block_on(deliver_due(&a, &client));
+        let got = b.rooms.lock().unwrap().recent("fr", now());
+        assert_eq!(
+            got.last()
+                .unwrap()
+                .attachment
+                .as_ref()
+                .unwrap()
+                .bytes()
+                .unwrap(),
+            torrent
+        );
+
+        // Message privé : seul Bob peut l'ouvrir.
+        let dm = DirectMessage::new(
+            &alice,
+            "alice",
+            &bob.public_key_hex(),
+            "secret",
+            None,
+            now(),
+        )
+        .unwrap();
+        let sealed = dm.seal().unwrap();
+        a.post_direct(
+            &alice.public_key_hex(),
+            &bob.public_key_hex(),
+            &sealed.for_recipient,
+            &sealed.for_sender,
+        )
+        .unwrap();
+        rt.block_on(deliver_due(&a, &client));
+        let inbox = b
+            .store
+            .lock()
+            .unwrap()
+            .mailbox(&bob.public_key_hex(), 0)
+            .unwrap();
+        assert_eq!(inbox.len(), 1);
+        let raw = hex::decode(&inbox[0].sealed).unwrap();
+        assert_eq!(DirectMessage::open(&bob, &raw).unwrap().text, "secret");
+        assert!(DirectMessage::open(&alice, &raw).is_none());
+
+        // Courrier relevé : B ne peut pas joindre A, A vient le chercher.
+        let reply =
+            DirectMessage::new(&bob, "bob", &alice.public_key_hex(), "reçu", None, now()).unwrap();
+        let sealed = reply.seal().unwrap();
+        b.post_direct(
+            &bob.public_key_hex(),
+            &alice.public_key_hex(),
+            &sealed.for_recipient,
+            &sealed.for_sender,
+        )
+        .unwrap();
+        assert!(rt.block_on(exchange(&a, &client, addr_b, &mine, &[])));
+        let inbox = a
+            .store
+            .lock()
+            .unwrap()
+            .mailbox(&alice.public_key_hex(), 0)
+            .unwrap();
+        let texts: Vec<String> = inbox
+            .iter()
+            .filter_map(|s| DirectMessage::open(&alice, &hex::decode(&s.sealed).unwrap()))
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(texts, ["secret", "reçu"]);
+    }
+}

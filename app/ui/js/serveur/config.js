@@ -1,0 +1,150 @@
+/**
+ * Réglages › Serveur : réglages du relais (place des fiches, débit, contenu
+ * X, sources, ports). « Appliquer » les envoie au serveur, qui redémarre le
+ * relais.
+ */
+import { api } from '../api.js';
+import { fillCategories } from '../catalogue.js';
+import { t } from '../i18n.js';
+import { el, errorMessage, formatBytes, icon, setLoading, toast } from '../ui.js';
+import { field } from './connexion.js';
+
+const GB = 1024;
+
+export function relayConfigForm({ onApplied }) {
+    const cache = el('input', { class: 'input', type: 'number', min: '1', step: '1', inputmode: 'numeric' });
+    const cacheHelp = el('span', { class: 'field__help' });
+    const upload = el('input', { class: 'input', type: 'number', min: '0', step: '1', inputmode: 'numeric' });
+    const toggle = () => el('input', { type: 'checkbox' });
+    const adult = toggle();
+    const archive = toggle();
+    const peers = toggle();
+    const upnp = toggle();
+    const refresh = el('select', { class: 'input select' },
+        ...['jour', 'semaine', 'mois'].map((v) => new Option(t(`srv.every.${v}`), v)));
+    const port = () => el('input', { class: 'input', type: 'number', min: '1024', max: '65535', inputmode: 'numeric' });
+    const fichePort = port();
+    const torrentPort = port();
+    const dhtPort = port();
+    const portsList = el('p', { class: 'field__help break' });
+    const customList = el('ul', { class: 'source-list' });
+    const customEmpty = el('p', { class: 'field__help', text: t('srv.customEmpty') });
+    const newKind = el('select', { class: 'input select' },
+        new Option(t('srv.kind.archive'), 'archive'), new Option(t('srv.kind.rss'), 'rss'));
+    const newName = el('input', { class: 'input', placeholder: t('srv.customName') });
+    const newValue = el('input', { class: 'input', placeholder: t('srv.customValue'), spellcheck: 'false' });
+    const newCategory = el('select', { class: 'input select' });
+    fillCategories(newCategory);
+    const add = el('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, icon('plus', 'icon--sm'), el('span', { text: t('srv.customAdd') }));
+    const apply = el('button', { class: 'btn btn--primary btn--sm', type: 'submit', text: t('srv.apply') });
+    const switchRow = (label, input, help) => el('label', { class: 'setting switch' },
+        el('span', { class: 'setting__label', text: label }),
+        help && el('span', { class: 'setting__help', text: help }),
+        el('span', { class: 'setting__control' }, input));
+
+    const form = el('form', { class: 'section__group form', novalidate: true },
+        el('h3', { class: 'section__group-title', text: t('srv.settings') }),
+        el('div', { class: 'form form--inline' },
+            el('label', { class: 'field' }, el('span', { class: 'field__label', text: `${t('srv.cache')} (${t('srv.gb')})` }), cache, cacheHelp),
+            field(t('srv.upload'), upload)),
+        switchRow(t('srv.adult'), adult, t('srv.adultHelp')),
+        el('h4', { class: 'srv-subtitle', text: t('srv.sources') }),
+        switchRow(t('srv.archive'), archive),
+        switchRow(t('srv.peersSource'), peers, t('srv.peersHelp')),
+        el('div', { class: 'form form--inline' }, field(t('srv.refreshEvery'), refresh)),
+        el('p', { class: 'field__label', text: t('srv.custom') }),
+        customList, customEmpty,
+        el('div', { class: 'form form--inline srv-new-source' }, newKind, newName, newValue, newCategory, add),
+        el('h4', { class: 'srv-subtitle', text: t('srv.ports') }),
+        switchRow(t('srv.upnp'), upnp, t('srv.upnpHelp')),
+        el('div', { class: 'form form--inline' },
+            field(t('srv.portFiche'), fichePort), field(t('srv.portTorrent'), torrentPort), field(t('srv.portDht'), dhtPort)),
+        portsList,
+        el('div', { class: 'row' }, apply));
+
+    let custom = [];
+
+    function drawCustom() {
+        customEmpty.hidden = custom.length > 0;
+        customList.replaceChildren(...custom.map((s) => el('li', { class: 'source' },
+            el('span', { class: 'source__name', text: s.name }),
+            el('span', { class: 'source__meta', text: `${t(`srv.kind.${s.kind}`)} · ${s.value}` }),
+            el('span', { class: 'source__actions' },
+                el('label', { class: 'switch' }, el('input', {
+                    type: 'checkbox', checked: s.enabled, 'aria-label': s.name,
+                    onchange: (e) => { s.enabled = e.target.checked; },
+                })),
+                el('button', {
+                    class: 'btn btn--ghost btn--sm', type: 'button', title: t('srv.remove'), 'aria-label': t('srv.remove'),
+                    onclick: () => { custom = custom.filter((c) => c !== s); drawCustom(); },
+                }, icon('trash', 'icon--sm'))))));
+    }
+
+    add.addEventListener('click', () => {
+        const value = newValue.value.trim();
+        if (!value) return;
+        const used = new Set(custom.map((s) => s.id));
+        let i = 1;
+        while (used.has(`src${i}`)) i += 1;
+        custom.push({
+            id: `src${i}`, kind: newKind.value, name: newName.value.trim() || value, value,
+            category: newCategory.value, enabled: true, shared: false, pseudo: '',
+        });
+        newName.value = '';
+        newValue.value = '';
+        drawCustom();
+    });
+
+    const showPorts = () => {
+        portsList.textContent = t('srv.portsList', { list: `${fichePort.value}/tcp, ${torrentPort.value}/tcp, ${dhtPort.value}/udp` });
+    };
+    [fichePort, torrentPort, dhtPort].forEach((p) => p.addEventListener('input', showPorts));
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const num = (input, def) => Number.parseInt(input.value, 10) || def;
+        setLoading(apply, true);
+        try {
+            await api.serveurConfig({
+                cache_limit_mb: Math.max(1, num(cache, 1)) * GB,
+                upload_limit_kib: Math.max(0, num(upload, 0)),
+                keep_adult: adult.checked,
+                archive_org: archive.checked,
+                peers: peers.checked,
+                refresh: refresh.value,
+                custom,
+                upnp: upnp.checked,
+                fiche_port: num(fichePort, 47812),
+                torrent_port: num(torrentPort, 47813),
+                dht_port: num(dhtPort, 47814),
+            });
+            toast(t('srv.applied'));
+            onApplied();
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        } finally {
+            setLoading(apply, false);
+        }
+    });
+
+    function fill(state) {
+        const c = state.config;
+        cache.value = String(Math.max(1, Math.round(c.cache_limit_mb / GB)));
+        cache.max = String(Math.max(1, Math.floor(state.cache_ceiling_mb / GB)));
+        cacheHelp.textContent = t('srv.cacheHelp', { max: formatBytes(state.cache_ceiling_mb * 1024 * 1024) });
+        upload.value = String(c.upload_limit_kib);
+        adult.checked = c.keep_adult;
+        archive.checked = c.archive_org;
+        peers.checked = c.peers;
+        refresh.value = c.refresh;
+        upnp.checked = c.upnp;
+        fichePort.value = String(c.fiche_port);
+        torrentPort.value = String(c.torrent_port);
+        dhtPort.value = String(c.dht_port);
+        custom = c.custom.map((s) => ({ ...s }));
+        drawCustom();
+        showPorts();
+    }
+
+    return { form, fill };
+}

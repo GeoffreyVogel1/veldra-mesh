@@ -1,0 +1,54 @@
+/* Cartes du catalogue en bloc semi-transparent, et mode « Vitrine ». */
+
+/* Affiches et grandes affiches : l'image puis un bloc verre pour le texte. */
+.posters--affiches .poster-card, .posters--grandes .poster-card, .showcase .poster-card {
+    gap: 0;
+    padding: var(--space-1);
+    border: 1px solid color-mix(in srgb, var(--color-text) 8%, transparent);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+    backdrop-filter: blur(10px);
+    transition: border-color var(--duration-base) var(--easing), background-color var(--duration-base) var(--easing);
+}
+.poster-card__info { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2) var(--space-1) var(--space-1); }
+.poster-card__tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.poster-card__tags:empty { display: none; }
+.variant-badge { max-width: 100%; padding: 1px var(--space-2); border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent); border-radius: var(--radius-sm); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); line-height: 1.35; overflow-wrap: anywhere; }
+@media (hover: hover) and (pointer: fine) {
+    .posters--affiches .poster-card:hover, .posters--grandes .poster-card:hover { border-color: color-mix(in srgb, var(--color-primary) 60%, transparent); background: color-mix(in srgb, var(--color-surface-raised) 70%, transparent); }
+}
+
+/* Les autres modes gardent leur mise en page : le bloc s'efface. */
+.posters--mur .poster-card__info, .posters--liste .poster-card__info, .posters--details .poster-card__info { display: contents; }
+.posters--liste .poster-card__tags { display: none; }
+.posters--details .poster-card__tags { grid-column: 2; }
+
+/* Vitrine */
+.showcase { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); min-width: 0; }
+.showcase > *, .showcase__rail { min-width: 0; }
+.showcase[hidden] { display: none; }
+.showcase__hero { position: relative; display: grid; align-items: end; min-height: clamp(240px, 38vh, 420px); border-radius: var(--radius-lg); overflow: hidden; isolation: isolate; }
+.showcase__art { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; z-index: -2; }
+.showcase__art .poster__img { object-position: center 25%; }
+.showcase__art .poster__initials, .showcase__art .poster__icon { display: none; }
+.showcase__hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, var(--color-background) 0%, color-mix(in srgb, var(--color-background) 75%, transparent) 40%, transparent 75%), linear-gradient(0deg, var(--color-background), transparent 45%); }
+.showcase__hero-text { display: grid; justify-items: start; gap: var(--space-2); max-width: min(560px, 90%); padding: var(--space-8) var(--space-6); }
+.showcase__kicker { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent); }
+.showcase__hero-title { font-size: clamp(1.6rem, 3vw, 2.6rem); line-height: 1.1; }
+.showcase__hero-meta { color: var(--color-text-muted); }
+
+.showcase__row { display: grid; gap: var(--space-2); }
+.showcase__row-title { font-size: 1.1rem; }
+.showcase__rail { position: relative; }
+.showcase__track { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(120px, 10vw, 168px); gap: var(--space-3); padding: var(--space-2) var(--space-1) var(--space-3); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.showcase__track > .poster-card { scroll-snap-align: start; content-visibility: visible; transition: transform var(--duration-base) var(--easing), border-color var(--duration-base) var(--easing); }
+.showcase__track .poster-card__extra { display: none; }
+@media (hover: hover) and (pointer: fine) {
+    .showcase__track > .poster-card:hover { transform: scale(1.06); z-index: 1; border-color: var(--color-primary); }
+    .showcase__track > .poster-card:hover .poster { transform: none; box-shadow: none; }
+}
+.showcase__arrow { position: absolute; top: 0; bottom: var(--space-3); z-index: 2; display: grid; place-items: center; width: 40px; border: 0; color: var(--color-text); background: color-mix(in srgb, var(--color-background) 70%, transparent); opacity: 0; cursor: pointer; transition: opacity var(--duration-base) var(--easing); }
+.showcase__arrow--prev { left: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.showcase__arrow--next { right: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+.showcase__rail:hover .showcase__arrow, .showcase__arrow:focus-visible { opacity: 1; }
+.showcase__flip { transform: scaleX(-1); }

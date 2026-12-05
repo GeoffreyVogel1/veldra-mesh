@@ -1,0 +1,242 @@
+//! Fonctions de l'accueil et du catalogue qui tournent en arrière-plan :
+//! notifications, suivi de séries, saisons à compléter, objectifs de
+//! partage, doublons et demandes. Un seul fil fait le tour toutes les
+//! minutes ; les routes de l'API locale sont dans `api`.
+
+pub mod api;
+pub mod duplicates;
+pub mod episodes;
+pub mod follows;
+pub mod goals;
+pub mod notify;
+pub mod public;
+pub mod seasons;
+pub mod show;
+mod tmdb_extra;
+pub mod wishes;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use veldra_core::settings::Settings;
+use veldra_core::Identity;
+
+use crate::catalogue::Readers;
+use crate::shares::Shares;
+use crate::torrent::Engine;
+use duplicates::Owned;
+
+const EVERY: Duration = Duration::from_secs(60);
+const FIRST_AFTER: Duration = Duration::from_secs(20);
+
+pub struct Home {
+    pub notices: Arc<notify::Notices>,
+    pub follows: follows::Follows,
+    pub goals: goals::Goals,
+    pub wishes: wishes::Wishes,
+    engine: Engine,
+    readers: Readers,
+    shares: Shares,
+    settings: Arc<RwLock<Settings>>,
+    rt: tokio::runtime::Handle,
+    dir: PathBuf,
+}
+
+impl Home {
+    pub fn start(
+        dir: &Path,
+        key: Identity,
+        engine: Engine,
+        readers: Readers,
+        shares: Shares,
+        settings: Arc<RwLock<Settings>>,
+        rt: tokio::runtime::Handle,
+    ) -> Arc<Self> {
+        let home = Arc::new(Self {
+            notices: notify::Notices::open(dir.join("notifications.json")),
+            follows: follows::Follows::open(dir.join("suivis.json")),
+            goals: goals::Goals::open(dir.join("objectifs.json")),
+            wishes: wishes::Wishes::open(key, dir.join("demandes.json")),
+            engine,
+            readers,
+            shares,
+            settings,
+            rt,
+            dir: dir.to_owned(),
+        });
+        public::set(home.clone());
+        let looping = home.clone();
+        let _ = std::thread::Builder::new()
+            .name("accueil".into())
+            .spawn(move || {
+                std::thread::sleep(FIRST_AFTER);
+                let mut finished: Option<HashSet<String>> = None;
+                loop {
+                    looping.tick(&mut finished);
+                    std::thread::sleep(EVERY);
+                }
+            });
+        home
+    }
+
+    /// Le tour de chaque minute.
+    fn tick(&self, finished: &mut Option<HashSet<String>>) {
+        let items = self.engine.list();
+        // Téléchargements finis depuis le dernier tour (pas au démarrage).
+        let done: HashSet<String> = items
+            .iter()
+            .filter(|i| i.state == "termine")
+            .map(|i| i.id.clone())
+            .collect();
+        if let Some(before) = finished.as_ref() {
+            for i in items
+                .iter()
+                .filter(|i| done.contains(&i.id) && !before.contains(&i.id))
+            {
+                notify::push("fini", &[("name", &i.name)], Some("#telechargements"));
+            }
+        }
+        *finished = Some(done);
+
+        let live = self.live();
+        let seeding = |id: &str| live.contains(id);
+        let (reached, pause) = self.goals.tick(&items, &seeding, EVERY.as_secs());
+        for (id, name) in reached {
+            if pause {
+                let _ = self.engine.pause(&id);
+            }
+            let kind = if pause { "objectif_pause" } else { "objectif" };
+            notify::push(kind, &[("name", &name)], Some("app:goals"));
+        }
+
+        let (found, fulfilled) = {
+            let cat = self.readers.get();
+            (self.follows.check(&cat), self.wishes.fulfilled(&cat))
+        };
+        for (title, episode, fiche) in &found.notices {
+            notify::push(
+                "episode",
+                &[("title", title), ("episode", episode)],
+                Some(&format!("fiche:{fiche}")),
+            );
+        }
+        for fiche in &found.downloads {
+            self.download(fiche);
+        }
+        for (title, fiche) in fulfilled {
+            notify::push(
+                "demande_dispo",
+                &[("title", &title)],
+                Some(&format!("fiche:{fiche}")),
+            );
+        }
+        self.refresh_seasons();
+    }
+
+    /// Lance le téléchargement d'une fiche du catalogue.
+    pub fn download(&self, fiche: &str) -> bool {
+        let magnet = self.readers.get().magnet_of(fiche).ok().flatten();
+        let Some(magnet) = magnet else {
+            return false;
+        };
+        let settings = match self.settings.read() {
+            Ok(s) => s.clone(),
+            Err(_) => return false,
+        };
+        self.engine.add_magnet(&magnet, &settings).is_ok()
+    }
+
+    /// Torrents qui partagent en ce moment (ni en pause, ni en erreur).
+    fn live(&self) -> HashSet<String> {
+        self.engine
+            .downloads()
+            .into_iter()
+            .filter(|(_, h)| h.stats().live.is_some())
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Fiche TMDB des séries suivies (si une clé est enregistrée).
+    fn refresh_seasons(&self) {
+        let works = self.follows.needing_show();
+        if works.is_empty() {
+            return;
+        }
+        let Some(tmdb) = crate::tmdb::Tmdb::from_keychain() else {
+            return;
+        };
+        for work in works {
+            let show = self.rt.block_on(show::fetch(&tmdb, &work, &self.dir)).ok();
+            self.follows.set_show(&work, show);
+        }
+    }
+
+    /// Image de fond d'une série suivie, si on l'a.
+    pub fn backdrop(&self, work: &str) -> Option<Vec<u8>> {
+        std::fs::read(show::backdrop_file(&self.dir, work)?).ok()
+    }
+
+    /// Ce que l'utilisateur possède : téléchargements et partages, avec
+    /// l'œuvre TMDB de leur fiche quand on la connaît.
+    pub fn owned(&self) -> Vec<Owned> {
+        let mut list: Vec<Owned> = self
+            .engine
+            .list()
+            .into_iter()
+            .filter(|i| i.total_bytes > 0)
+            .map(|i| Owned {
+                kind: "telechargement",
+                id: i.id,
+                name: i.name,
+                size_bytes: i.total_bytes,
+                folder: i.folder,
+                work: None,
+            })
+            .collect();
+        list.extend(
+            self.shares
+                .list()
+                .into_iter()
+                .filter(|s| !s.info_hash.is_empty())
+                .map(|s| Owned {
+                    kind: "partage",
+                    id: s.info_hash.clone(),
+                    name: crate::shares::folder_name(&s.path),
+                    size_bytes: s.total_bytes,
+                    folder: s.path.to_string_lossy().into_owned(),
+                    work: None,
+                }),
+        );
+        let cat = self.readers.get();
+        for item in &mut list {
+            item.work = cat
+                .by_hash(&item.id)
+                .ok()
+                .flatten()
+                .and_then(|fiche| cat.work_of(&fiche).ok().flatten());
+        }
+        list
+    }
+
+    /// Épisodes possédés de chaque série (« S01E02 », « S02 »).
+    pub fn owned_episodes(owned: &[Owned]) -> BTreeMap<String, BTreeSet<String>> {
+        let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for item in owned {
+            if let (Some(work), Some(key)) = (&item.work, episodes::key_of(&item.name)) {
+                map.entry(work.clone()).or_default().insert(key);
+            }
+        }
+        map
+    }
+}
+
+/// Écrit un fichier d'état en passant par un fichier temporaire : un arrêt
+/// brutal ne laisse jamais un fichier à moitié écrit.
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) {
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}

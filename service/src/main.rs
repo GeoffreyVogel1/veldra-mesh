@@ -1,0 +1,324 @@
+//! veldrad : service d'arrière-plan de Veldra.
+//!
+//! Il tourne en permanence, même quand la fenêtre est fermée : il garde le
+//! nœud DHT connecté et répond au client graphique par l'API locale.
+//!
+//! Utilisation :
+//!   veldrad run        lance le service (c'est ce que fait le démarrage auto)
+//!   veldrad install    inscrit le service au démarrage du PC et le lance
+//!   veldrad uninstall  retire le démarrage automatique et arrête le service
+//!   veldrad stop       arrête le service en cours (il repartira au prochain
+//!                      démarrage du PC)
+//!   veldrad status     affiche l'état du service en cours
+//!   veldrad build-id   affiche le numéro de cette version
+//!   veldrad cle-createur  crée une clé de créateur (à faire une seule fois)
+//!   veldrad relais-…   pilotage d'un relais sur un serveur (voir `relais`)
+
+mod api;
+mod arrivals;
+mod autostart;
+mod bencode;
+mod boutique;
+mod calendar;
+mod cast;
+mod catalogue;
+mod compat;
+mod creator_mail;
+mod enrich;
+mod home;
+mod import;
+mod lan;
+mod maketorrent;
+mod mediainfo;
+mod messaging;
+mod meta;
+mod node;
+mod peers;
+mod portmap;
+mod proposals;
+mod pseudos;
+mod relais;
+mod relais_vus;
+mod release_name;
+mod rendezvous;
+mod safe_http;
+mod scan;
+mod seedbox;
+mod serveur;
+mod shares;
+mod startup;
+#[cfg(test)]
+mod testdata;
+mod tmdb;
+mod torrent;
+mod torrent_maker;
+mod trailer;
+mod update;
+mod vpn;
+mod wants;
+
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use catalogue::Catalogue;
+use veldra_core::identity::load_or_create;
+use veldra_core::settings::Settings;
+use veldra_core::{local_api, paths};
+
+/// Les sources du catalogue sont relues toutes les 6 heures.
+/// Fréquence à laquelle on vérifie si une relecture des sources est due.
+const CHECK_SOURCES: Duration = Duration::from_secs(3600);
+
+fn main() -> ExitCode {
+    let command = std::env::args().nth(1).unwrap_or_else(|| "run".into());
+    let result = match command.as_str() {
+        "run" => run(),
+        "install" => std::env::current_exe().and_then(|exe| autostart::install(&exe)),
+        "uninstall" => autostart::uninstall(),
+        "disable" => autostart::disable(),
+        "start" => std::env::current_exe().and_then(|exe| autostart::start(&exe)),
+        "status" => status(),
+        "stop" => stop(),
+        "relance" => {
+            // Après une mise à jour sous Windows : l'ancien service libère le port.
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            run()
+        }
+        "relais-etat" | "relais-config" | "relais-ports" => relais::command(&command),
+        "build-id" => {
+            println!("{}", veldra_core::release::BUILD);
+            Ok(())
+        }
+        "cle-createur" => {
+            let id = veldra_core::Identity::generate();
+            println!(
+                "Clé privée (à garder secrète, hors ligne) : {}",
+                hex::encode(id.secret_bytes())
+            );
+            println!(
+                "Clé publique (à écrire dans crates/veldra-core/createur.pub) : {}",
+                id.public_key_hex()
+            );
+            Ok(())
+        }
+        _ => {
+            eprintln!(
+                "commande inconnue : {command} (run, start, stop, install, disable, uninstall, status, build-id, cle-createur)"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("veldrad : {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> std::io::Result<()> {
+    // Le port de l'API sert de verrou : s'il est pris, un service tourne déjà.
+    let server = match api::bind() {
+        Ok(server) => server,
+        Err(_) if local_api::fetch_status().is_ok() => {
+            eprintln!("veldrad : un service est déjà en cours, rien à faire.");
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    startup::watchdog();
+    let token = local_api::load_or_create_token()?;
+    let api = api::serve_early(server, token);
+    let settings = Settings::load();
+    vpn::init(&settings.network.vpn_interface);
+
+    startup::step("catalogue");
+    let catalogue_path = paths::data_dir().join("catalogue.sqlite3");
+    let catalogue = Catalogue::open(&catalogue_path).map_err(std::io::Error::other)?;
+    let readers = catalogue::Readers::open(&catalogue_path).map_err(std::io::Error::other)?;
+    // Les anciennes versions ajoutaient des fiches de démonstration : on les retire.
+    if let Err(e) = catalogue.remove_demo() {
+        eprintln!("nettoyage du catalogue : {e}");
+    }
+
+    startup::step("moteur torrent");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("veldra-torrent")
+        .build()?;
+    let rt = runtime.handle().clone();
+    let mut seeded = shares::saved_torrents();
+    seeded.extend(boutique::saved_torrents(&boutique::dir()));
+    let engine = torrent::Engine::start(rt.clone(), &settings, seeded)
+        .map_err(|e| std::io::Error::other(format!("{e:#}")))?;
+
+    startup::step("import et partages");
+    let data = paths::data_dir();
+    let catalogue = Arc::new(Mutex::new(catalogue));
+    let wake_enrich = Arc::new(tokio::sync::Notify::new());
+    let wake_meta = Arc::new(tokio::sync::Notify::new());
+    let importer = import::Importer::new(
+        rt.clone(),
+        catalogue.clone(),
+        load_or_create(&data.join("import-key"))?,
+        load_or_create(&data.join("share-key"))?,
+        wake_enrich.clone(),
+    );
+    let shares = shares::Shares::new(
+        rt.clone(),
+        engine.clone(),
+        catalogue.clone(),
+        load_or_create(&data.join("share-key"))?,
+        wake_enrich.clone(),
+    );
+    enrich::start(
+        &rt,
+        catalogue.clone(),
+        shares.clone(),
+        load_or_create(&data.join("share-key"))?,
+        wake_enrich.clone(),
+    );
+    meta::start(
+        &rt,
+        catalogue.clone(),
+        load_or_create(&data.join("share-key"))?,
+        wake_meta.clone(),
+    );
+    startup::step("partages");
+    shares.sync(&settings.shares);
+    startup::step("republication des imports");
+    let moved = importer.republish(&settings.active_sources());
+    if moved > 0 {
+        eprintln!("{moved} fiches d'import publiées sous la clé de partage");
+    }
+    startup::step("sources");
+    importer.start_if_due(&settings.active_sources());
+    importer.count_folders(&settings.active_sources());
+
+    startup::step("propositions et messagerie");
+    let network = settings.network.clone();
+    let settings = Arc::new(RwLock::new(settings));
+    let found = peers::PeerList::default();
+    let found_for_api = found.clone();
+    let proposals = Arc::new(proposals::Proposals::new(load_or_create(
+        &data.join("share-key"),
+    )?));
+    let messaging =
+        messaging::Messaging::open(&data.join("node-key"), &data.join("messages.sqlite3"))?;
+    let boutique = boutique::Boutique::new(
+        boutique::dir(),
+        load_or_create(&data.join("share-key"))?,
+        found.clone(),
+        settings.clone(),
+        Some(engine.clone()),
+        rt.clone(),
+    );
+    startup::step("mises à jour et boutique");
+    let updater = update::Updater::new();
+    update::start(&rt, updater.clone(), found.clone());
+    let creator_mail = creator_mail::CreatorMail::open(&data.join("createur.sqlite3"))
+        .map_err(std::io::Error::other)?;
+    creator_mail::start(&rt, creator_mail.clone(), found.clone());
+    startup::step("pairs");
+    peers::start(
+        network.fiche_port,
+        rt.clone(),
+        catalogue.clone(),
+        settings.clone(),
+        found.clone(),
+        proposals.clone(),
+        messaging.clone(),
+        updater.clone(),
+        creator_mail.clone(),
+        boutique.clone(),
+    );
+    messaging::start(&rt, messaging.clone(), found.clone(), network.fiche_port);
+    refresh_sources(importer.clone(), settings.clone());
+    lan::start(found.clone(), network.fiche_port);
+    startup::step("DHT");
+    let (status, dht) = node::start(found, network.dht_port, network.fiche_port)?;
+    importer.set_dht(dht.clone());
+    let pseudos = pseudos::Pseudos::start(dht.clone(), data.join("pseudos.json"));
+    wants::start(
+        dht,
+        engine.clone(),
+        shares.clone(),
+        status.clone(),
+        network.fiche_port,
+    );
+    startup::step("ports");
+    portmap::start(settings.clone(), status.clone());
+    torrent::supervisor::start(engine.clone(), settings.clone());
+
+    let home = home::Home::start(
+        &data,
+        load_or_create(&data.join("share-key"))?,
+        engine.clone(),
+        readers.clone(),
+        shares.clone(),
+        settings.clone(),
+        rt.clone(),
+    );
+
+    let services = api::Services {
+        status,
+        catalogue,
+        readers,
+        engine,
+        settings,
+        importer,
+        shares,
+        wake_enrich,
+        wake_meta,
+        pseudos,
+        proposals,
+        messaging,
+        updater,
+        creator_mail,
+        calendar: calendar::Calendar::new(),
+        maker: torrent_maker::Maker::default(),
+        peers: found_for_api,
+        boutique,
+        home,
+        rt: rt.clone(),
+    };
+    startup::done();
+    api.ready(services);
+    drop(runtime);
+    Ok(())
+}
+
+/// Relit les sources quand la fréquence choisie (Réglages > Sources) est
+/// écoulée, pour ajouter les nouveautés.
+fn refresh_sources(importer: import::Importer, settings: Arc<RwLock<Settings>>) {
+    let _ = std::thread::Builder::new()
+        .name("sources".into())
+        .spawn(move || loop {
+            std::thread::sleep(CHECK_SOURCES);
+            if let Ok(s) = settings.read() {
+                importer.start_if_due(&s.active_sources());
+            }
+        });
+}
+
+/// Arrête le service sans toucher au démarrage automatique. systemd est
+/// prévenu d'abord, sinon il le relancerait aussitôt.
+fn stop() -> std::io::Result<()> {
+    autostart::stop();
+    match local_api::request("POST", "/v1/arret", None) {
+        Ok(_) | Err(local_api::ClientError::Unreachable) => Ok(()),
+        Err(e) => Err(std::io::Error::other(e.to_string())),
+    }
+}
+
+fn status() -> std::io::Result<()> {
+    match local_api::fetch_status() {
+        Ok(s) => {
+            println!("{}", serde_json::to_string_pretty(&s).unwrap_or_default());
+            Ok(())
+        }
+        Err(_) => Err(std::io::Error::other("le service ne répond pas")),
+    }
+}

@@ -1,0 +1,712 @@
+//! Serveur de l'API locale (voir `veldra_core::local_api`).
+//!
+//! Chaque route reçoit et renvoie du JSON. Les erreurs renvoient
+//! `{"error": "message lisible"}` avec un code HTTP 4xx/5xx.
+
+use std::io::Read;
+use std::sync::{Arc, Mutex, RwLock};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tiny_http::{Header, Method, Request, Response, Server};
+use veldra_core::local_api::{self, STATUS_PATH};
+use veldra_core::settings::Settings;
+
+use crate::catalogue::{Catalogue, SearchQuery};
+use crate::import::Importer;
+use crate::node::SharedStatus;
+use crate::shares::Shares;
+use crate::torrent::Engine;
+
+/// Taille maximale d'un corps de requête.
+const MAX_BODY: u64 = 64 * 1024;
+
+pub struct Services {
+    pub status: SharedStatus,
+    pub catalogue: Arc<Mutex<Catalogue>>,
+    /// Lectures de l'interface, sans attendre les écritures.
+    pub readers: crate::catalogue::Readers,
+    pub engine: Engine,
+    pub settings: Arc<RwLock<Settings>>,
+    pub importer: Importer,
+    pub shares: Shares,
+    /// Réveille la recherche d'infos TMDB (clé enregistrée, par exemple).
+    pub wake_enrich: Arc<tokio::sync::Notify>,
+    /// Réveille les autres sources d'infos (musique, livres, jeux, TV).
+    pub wake_meta: Arc<tokio::sync::Notify>,
+    /// Pseudos réservés sur le réseau.
+    pub pseudos: Arc<crate::pseudos::Pseudos>,
+    pub proposals: Arc<crate::proposals::Proposals>,
+    pub messaging: Arc<crate::messaging::Messaging>,
+    pub updater: Arc<crate::update::Updater>,
+    /// Lettres au créateur gardées et repassées par ce PC.
+    pub creator_mail: Arc<crate::creator_mail::CreatorMail>,
+    pub calendar: Arc<crate::calendar::Calendar>,
+    pub maker: crate::torrent_maker::Maker,
+    pub peers: crate::peers::PeerList,
+    pub boutique: Arc<crate::boutique::Boutique>,
+    /// Notifications, suivi de séries, objectifs, doublons et demandes.
+    pub home: Arc<crate::home::Home>,
+    pub rt: tokio::runtime::Handle,
+}
+
+pub(crate) type Reply = Result<serde_json::Value, (u16, String)>;
+
+/// Ouvre l'API. Échoue si le port est pris, c'est-à-dire si un autre service
+/// Veldra tourne déjà.
+pub fn bind() -> std::io::Result<Server> {
+    Server::http(local_api::address()).map_err(std::io::Error::other)
+}
+
+/// Demandes lentes traitées en même temps (catalogue, statistiques).
+const WORKERS: usize = 8;
+/// Fils qui reçoivent les demandes : ils répondent eux-mêmes à « tu es
+/// là ? » (`/v1/status`) et passent le reste aux `WORKERS`. Ainsi l'état du
+/// service répond tout de suite même quand tous les autres fils attendent le
+/// catalogue (gros import en cours).
+const FRONT: usize = 2;
+
+/// Ouvre l'API tout de suite, avant que le reste du service soit prêt : le
+/// démarrage (moteur torrent, partages) peut prendre plusieurs minutes, et
+/// une demande sans réponse ferait croire le service planté. En attendant,
+/// chaque demande reçoit aussitôt « Le service démarre… » (503).
+pub fn serve_early(server: Server, token: String) -> Starting {
+    use std::sync::mpsc;
+    let server = Arc::new(server);
+    let ready: Arc<std::sync::OnceLock<Services>> = Default::default();
+    let expected = Arc::new(format!("Bearer {token}"));
+    let (queue, slow) = mpsc::channel::<Request>();
+    let slow = Arc::new(Mutex::new(slow));
+    let mut workers: Vec<_> = (0..WORKERS)
+        .map(|_| {
+            let (slow, ready, expected) = (slow.clone(), ready.clone(), expected.clone());
+            std::thread::spawn(move || loop {
+                let next = slow.lock().map(|rx| rx.recv());
+                let Ok(Ok(request)) = next else {
+                    return;
+                };
+                match ready.get() {
+                    Some(services) => answer(request, &expected, services),
+                    None => starting(request),
+                }
+            })
+        })
+        .collect();
+    workers.extend((0..FRONT).map(|_| {
+        let (server, ready, expected, queue) = (
+            server.clone(),
+            ready.clone(),
+            expected.clone(),
+            queue.clone(),
+        );
+        std::thread::spawn(move || {
+            while let Ok(request) = server.recv() {
+                match ready.get() {
+                    None => starting(request),
+                    Some(services) if request.url() == STATUS_PATH => {
+                        answer(request, &expected, services)
+                    }
+                    Some(_) => {
+                        if queue.send(request).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        })
+    }));
+    Starting { ready, workers }
+}
+
+/// API ouverte, services en cours de démarrage.
+pub struct Starting {
+    ready: std::sync::Arc<std::sync::OnceLock<Services>>,
+    workers: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Starting {
+    /// Le service est prêt : les demandes sont traitées pour de bon.
+    pub fn ready(self, services: Services) {
+        let _ = self.ready.set(services);
+        for worker in self.workers {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn starting(request: Request) {
+    let header = Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
+    let body = json!({ "error": veldra_core::local_api::STARTING }).to_string();
+    let _ = request.respond(
+        Response::from_string(body)
+            .with_status_code(503)
+            .with_header(header),
+    );
+}
+
+fn answer(mut request: Request, expected: &str, services: &Services) {
+    let authorized = request
+        .headers()
+        .iter()
+        .any(|h| h.field.equiv("Authorization") && constant_time_eq(h.value.as_str(), expected));
+    // Lecture d'un fichier téléchargé : octets bruts, par morceaux.
+    if authorized {
+        if let Some(response) = crate::torrent::files::answer_raw(&services.engine, &request) {
+            let _ = request.respond(response);
+            return;
+        }
+    }
+    let raw = authorized
+        .then(|| crate::boutique::api::raw(&services.boutique, request.method(), request.url()))
+        .flatten();
+    let reply = match raw {
+        Some(Ok((mime, bytes))) => {
+            let _ = request.respond(raw_response(&mime, bytes));
+            return;
+        }
+        Some(Err(e)) => Err(e),
+        None if authorized => route(&mut request, services),
+        None => Err((401, "Jeton invalide.".into())),
+    };
+    let (code, body) = match reply {
+        Ok(value) => (200, value),
+        Err((code, message)) => (code, json!({ "error": message })),
+    };
+    let json_header =
+        Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
+    let response = Response::from_string(body.to_string())
+        .with_status_code(code)
+        .with_header(json_header);
+    // Une réponse perdue (client parti) n'est pas une erreur du service.
+    let _ = request.respond(response);
+}
+
+/// Octets bruts (fichier d'un fond de la Boutique), jamais interprétés.
+fn raw_response(mime: &str, bytes: Vec<u8>) -> Response<std::io::Cursor<Vec<u8>>> {
+    let header = |k: &str, v: &str| Header::from_bytes(k, v).expect("en-tête valide");
+    let mime = if mime.is_empty() {
+        "application/octet-stream"
+    } else {
+        mime
+    };
+    Response::from_data(bytes)
+        .with_header(header("Content-Type", mime))
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+}
+
+fn route(request: &mut Request, s: &Services) -> Reply {
+    let method = request.method().clone();
+    let url = request.url().to_owned();
+    let parts: Vec<&str> = url.trim_start_matches('/').split('/').collect();
+
+    if let Some(rest) = url.strip_prefix("/v1/messagerie/") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let path: Vec<&str> = path.split('/').collect();
+        return crate::messaging::local::route(&s.messaging, request, &path, query);
+    }
+
+    if let Some(rest) = url
+        .strip_prefix("/v1/boutique")
+        .filter(|r| r.is_empty() || r.starts_with(['/', '?']))
+    {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let path: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        return crate::boutique::api::route(&s.boutique, request, &path, query);
+    }
+
+    if let Some(rest) = url
+        .strip_prefix("/v1/seedbox")
+        .filter(|r| r.is_empty() || r.starts_with('/'))
+    {
+        let path: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+        return crate::seedbox::api::route(&s.rt, request, &path);
+    }
+
+    if let Some(reply) = crate::compat::route(&s.engine, &s.rt, request) {
+        return reply;
+    }
+    if let Some(reply) = crate::cast::route(&s.engine, request) {
+        return reply;
+    }
+    if let Some(rest) = url
+        .strip_prefix("/v1/serveur")
+        .filter(|r| r.is_empty() || r.starts_with('/'))
+    {
+        let path: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+        let cx = crate::serveur::api::Context {
+            rt: &s.rt,
+            updater: &s.updater,
+            peers: &s.peers,
+        };
+        return crate::serveur::api::route(&cx, request, &path);
+    }
+
+    if let Some(reply) = crate::home::api::route(&s.home, request) {
+        return reply;
+    }
+
+    if let Some(rest) = url.strip_prefix("/v1/calendrier") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let path: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        return crate::calendar::local::route(&s.calendar, &s.rt, request, &path, query);
+    }
+
+    match (method, parts.as_slice()) {
+        (Method::Get, _) if url == STATUS_PATH => status(s),
+        (Method::Get, ["v1", "maillage", "relais"]) => Ok(serde_json::json!({
+            "relais": crate::relais_vus::list(crate::import::text::now()),
+        })),
+        (Method::Post, ["v1", "catalogue", "search"]) => {
+            let mut q: SearchQuery = body(request)?;
+            q.hide_adult = s.settings.read().map_err(internal)?.hide_adult;
+            let found = s.readers.get().search(&q).map_err(internal)?;
+            to_json(found)
+        }
+        (Method::Get, ["v1", "catalogue", "fiche", id]) => {
+            // Fiche refaite depuis l'affichage de la liste : sa nouvelle version.
+            let id = &s.readers.get().current_id(id).map_err(internal)?;
+            hidden_adult(s, id)?;
+            let detail = s.readers.get().get(id).map_err(internal)?;
+            // Date d'ouverture : seulement si l'écriture est libre.
+            if let Ok(cat) = s.catalogue.try_lock() {
+                cat.mark_opened(id);
+            }
+            match detail {
+                Some(detail) => to_json(detail),
+                None => Err((404, "Fiche introuvable.".into())),
+            }
+        }
+        (Method::Get, ["v1", "catalogue", "torrent", hash]) => {
+            check_hash(hash)?;
+            let found = s.readers.get().by_hash(hash).map_err(internal)?;
+            match found {
+                Some(id) => Ok(serde_json::json!({ "id": id })),
+                None => Err((404, "Aucune fiche pour ce téléchargement.".into())),
+            }
+        }
+        (Method::Get, ["v1", "catalogue", "bande-annonce", rest]) => {
+            let (id, lang) = rest.split_once("?langue=").unwrap_or((rest, "fr"));
+            let lang = if lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_lowercase()) {
+                lang
+            } else {
+                "fr"
+            };
+            let fiche = {
+                let cat = s.readers.get();
+                cat.get(&cat.current_id(id).map_err(internal)?)
+                    .map_err(internal)?
+            };
+            let Some(detail) = fiche else {
+                return Err((404, "Fiche introuvable.".into()));
+            };
+            let url = s.rt.block_on(crate::trailer::url(&detail.fiche.body, lang));
+            Ok(json!({ "url": url }))
+        }
+        (Method::Get, ["v1", "catalogue", "image", id]) => {
+            let id = &s.readers.get().current_id(id).map_err(internal)?;
+            if hidden_adult(s, id).is_err() {
+                return Ok(json!({ "image_hex": null }));
+            }
+            let image = s.readers.get().image(id).map_err(internal)?;
+            Ok(json!({ "image_hex": image }))
+        }
+        (Method::Get, ["v1", "catalogue", "sources"]) => {
+            let counts = s.readers.get().origin_counts().map_err(internal)?;
+            // Total avant le rangement par source : chaque fiche une fois.
+            let total: u64 = counts.iter().map(|(_, n)| u64::from(*n)).sum();
+            let mut counts: serde_json::Map<String, serde_json::Value> =
+                counts.into_iter().map(|(k, v)| (k, json!(v))).collect();
+            // Les fiches d'un dossier sont rangées avec les partages (origine
+            // « moi ») : on les rend à leur source pour le compteur.
+            let sources = s.settings.read().map_err(internal)?.sources.clone();
+            // Compte propre à chaque dossier depuis sa dernière lecture complète.
+            let status = s.importer.status();
+            for c in sources.custom.iter().filter(|c| c.kind == "dossier") {
+                // Pas encore compté : null (« comptage en cours »), jamais le
+                // total de tous les dossiers.
+                counts.insert(c.id.clone(), json!(status.folder_counts.get(&c.id)));
+            }
+            let used = catalogue_bytes();
+            Ok(
+                json!({ "import": s.importer.status(), "counts": counts, "total": total, "used_bytes": used, "max_mb": cache_ceiling(used) }),
+            )
+        }
+        (Method::Post, ["v1", "catalogue", "import"]) => {
+            #[derive(Default, Deserialize)]
+            struct Ask {
+                /// Une seule source (« src3 ») : bouton Actualiser d'un dossier.
+                source: Option<String>,
+            }
+            let ask: Ask = body(request).unwrap_or_default();
+            let mut sources = s.settings.read().map_err(internal)?.active_sources();
+            if let Some(id) = ask.source {
+                sources.custom.retain(|c| c.id == id && c.enabled);
+                if sources.custom.is_empty() {
+                    return Err((404, "Source inconnue ou coupée.".into()));
+                }
+                sources.archive_org = false;
+            }
+            s.importer.start(&sources);
+            Ok(json!({ "import": s.importer.status() }))
+        }
+        (Method::Get, ["v1", "catalogue", "proposals"]) => {
+            let settings = s.settings.read().map_err(internal)?;
+            let per_category = s.readers.get().category_counts().map_err(internal)?;
+            let mut list = s.proposals.suggestions(&settings);
+            list.extend(crate::import::suggest::collections(
+                &settings,
+                &per_category,
+            ));
+            to_json(list)
+        }
+        (Method::Post, ["v1", "catalogue", "enrich"]) => {
+            #[derive(Default, Deserialize)]
+            struct Ask {
+                source: Option<String>,
+            }
+            let ask: Ask = body(request).unwrap_or_default();
+            relaunch(s, ask.source.as_deref())?;
+            Ok(json!({}))
+        }
+        (Method::Get, ["v1", "shares"]) => to_json(s.shares.list()),
+        (Method::Post, ["v1", "shares", "torrents"]) => {
+            #[derive(serde::Deserialize)]
+            struct Ask {
+                path: std::path::PathBuf,
+            }
+            let ask: Ask = body(request)?;
+            to_json(crate::torrent::existing::guess(&ask.path))
+        }
+        (Method::Post, ["v1", "restart"]) => {
+            // Le démarrage automatique (systemd) ou le client relance le
+            // service, qui relit alors ses ports.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                std::process::exit(75);
+            });
+            Ok(json!({}))
+        }
+        // Arrêt voulu (`veldrad stop`), une fois systemd prévenu.
+        (Method::Post, ["v1", "arret"]) => {
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                std::process::exit(0);
+            });
+            Ok(json!({}))
+        }
+        (Method::Get, ["v1", "scan"]) => {
+            let stats = s.readers.get().scan_stats().map_err(internal)?;
+            Ok(json!({
+                "scanners": crate::scan::snapshot(),
+                "categories": stats,
+                "import": s.importer.status(),
+                "sync": {
+                    "next": crate::peers::next_pull(),
+                    "peers": s.peers.read().map(|p| p.len()).unwrap_or(0),
+                },
+            }))
+        }
+        (Method::Post, ["v1", "pseudo", "verifier"]) => {
+            #[derive(Deserialize)]
+            struct Ask {
+                n: String,
+            }
+            let ask: Ask = body(request)?;
+            Ok(json!({ "owner": s.pseudos.owner(&ask.n) }))
+        }
+        (Method::Post, ["v1", "pseudo"]) => {
+            let claim: veldra_core::Claim = body(request)?;
+            s.pseudos.reserve(claim).map_err(|e| (409, e))?;
+            Ok(json!({}))
+        }
+        (Method::Post, ["v1", "createur"]) => {
+            let letter: veldra_core::creator_mail::Letter = body_up_to(request, 4 * 1024 * 1024)?;
+            if !s.creator_mail.add(&letter) {
+                return Err((400, "Lettre refusée.".into()));
+            }
+            Ok(serde_json::json!({}))
+        }
+        (Method::Get, ["v1", "createur", "lettres"]) => to_json(s.creator_mail.all()),
+        (Method::Get, ["v1", "vpn"]) => {
+            let configured = s
+                .settings
+                .read()
+                .map(|st| st.network.vpn_interface.clone())
+                .unwrap_or_default();
+            to_json(crate::vpn::report(&configured))
+        }
+        (Method::Post, ["v1", "vpn", "wireguard"]) => {
+            #[derive(Deserialize)]
+            struct Import {
+                path: String,
+            }
+            let import: Import = body(request)?;
+            let tunnel = crate::vpn::wireguard::import(std::path::Path::new(&import.path))
+                .map_err(|e| (400, e))?;
+            to_json(tunnel)
+        }
+        (Method::Delete, ["v1", "vpn", "wireguard", name]) => {
+            crate::vpn::wireguard::remove(name).map_err(|e| (400, e))?;
+            Ok(serde_json::json!({}))
+        }
+        (Method::Get, ["v1", "maj"]) => to_json(s.updater.status()),
+        (Method::Post, ["v1", "maj", "verifier"]) => {
+            crate::update::check_now(&s.rt, s.updater.clone(), s.peers.clone());
+            to_json(s.updater.status())
+        }
+        (Method::Put, ["v1", "maj", "createur"]) => {
+            #[derive(Deserialize)]
+            struct Key {
+                cle: String,
+            }
+            let key: Key = body(request)?;
+            s.updater.set_creator(&key.cle).map_err(|e| (400, e))?;
+            // Reconnu : la version en cours est publiée aussitôt.
+            if let Err(e) = s.updater.publish_if_new() {
+                return Err((409, e));
+            }
+            to_json(s.updater.status())
+        }
+        (Method::Delete, ["v1", "maj", "createur"]) => {
+            s.updater.forget_creator().map_err(internal)?;
+            to_json(s.updater.status())
+        }
+        (Method::Get, ["v1", "maj", "nouveautes"]) => {
+            Ok(json!({ "notes": crate::update::notes::current() }))
+        }
+        (Method::Put, ["v1", "maj", "nouveautes"]) => {
+            #[derive(serde::Deserialize)]
+            struct Notes {
+                notes: String,
+            }
+            let n: Notes = body(request)?;
+            let notes = crate::update::notes::save(&n.notes).map_err(internal)?;
+            Ok(json!({ "notes": notes }))
+        }
+        (Method::Post, ["v1", "maj", "publier"]) => {
+            s.updater.publish_if_new().map_err(|e| (409, e))?;
+            to_json(s.updater.status())
+        }
+        (Method::Get, ["v1", "settings"]) => to_json(s.settings.read().map_err(internal)?.clone()),
+        (Method::Put, ["v1", "settings"]) => {
+            let mut new = body::<Settings>(request)?.sanitized();
+            let current = s.settings.read().map_err(internal)?.cache_limit_mb;
+            // On peut garder la valeur actuelle, mais pas dépasser ce que le disque permet.
+            let ceiling = cache_ceiling(catalogue_bytes()).max(current);
+            new.cache_limit_mb = new.cache_limit_mb.min(ceiling);
+            update_settings(s, |set| *set = new)
+        }
+        (Method::Get, ["v1", "outils", "torrent"]) => to_json(s.maker.status()),
+        (Method::Post, ["v1", "outils", "torrent"]) => {
+            #[derive(Deserialize)]
+            struct Make {
+                path: std::path::PathBuf,
+                #[serde(default)]
+                trackers: Vec<String>,
+            }
+            let make: Make = body(request)?;
+            let out = s
+                .settings
+                .read()
+                .map_err(internal)?
+                .download_dir
+                .join("Torrents créés");
+            s.maker
+                .start(&s.rt, make.path, make.trackers, out)
+                .map_err(|e| (400, e))?;
+            to_json(s.maker.status())
+        }
+        (Method::Get, ["v1", "torrents"]) => to_json(s.engine.list()),
+        (Method::Get, ["v1", "torrents", "etat"]) => {
+            let settings = s.settings.read().map_err(internal)?.clone();
+            to_json(s.engine.health(&settings))
+        }
+        (Method::Get, ["v1", "torrents", id, "fichiers"]) => {
+            to_json(s.engine.files(id).map_err(bad)?)
+        }
+        (Method::Get, ["v1", "torrents", id, "sante"]) => {
+            to_json(s.engine.detail(id).map_err(bad)?)
+        }
+        (Method::Post, ["v1", "torrents"]) => {
+            #[derive(Deserialize)]
+            struct Add {
+                magnet: String,
+            }
+            let add: Add = body(request)?;
+            let settings = s.settings.read().map_err(internal)?.clone();
+            let id = s
+                .engine
+                .add_magnet(add.magnet.trim(), &settings)
+                .map_err(bad)?;
+            Ok(json!({ "id": id }))
+        }
+        (Method::Post, ["v1", "torrents", id, action]) => {
+            match *action {
+                "pause" => s.engine.pause(id),
+                "reprendre" => s.engine.resume(id),
+                "supprimer" => s.engine.remove(id, false),
+                "supprimer-fichiers" => s.engine.remove(id, true),
+                _ => return Err((404, "Action inconnue.".into())),
+            }
+            .map_err(bad)?;
+            Ok(json!({}))
+        }
+        _ => Err((404, "Route inconnue.".into())),
+    }
+}
+
+/// Place prise sur le disque par le catalogue (base et journal SQLite).
+fn catalogue_bytes() -> u64 {
+    let dir = veldra_core::paths::data_dir();
+    [
+        "catalogue.sqlite3",
+        "catalogue.sqlite3-wal",
+        "catalogue.sqlite3-shm",
+    ]
+    .iter()
+    .filter_map(|f| std::fs::metadata(dir.join(f)).ok())
+    .map(|m| m.len())
+    .sum()
+}
+
+/// Plafond de l'espace réservé aux fiches selon le disque des données.
+fn cache_ceiling(used: u64) -> u32 {
+    let dir = veldra_core::paths::data_dir();
+    let free = crate::torrent::disk::available(&dir).unwrap_or(0);
+    let total = crate::torrent::disk::total(&dir).unwrap_or(0);
+    veldra_core::settings::cache_ceiling_mb(free, total, used)
+}
+
+fn status(s: &Services) -> Reply {
+    let mut status = s.status.read().map_err(internal)?.clone();
+    let (down, up) = s.engine.totals();
+    status.download_bps = down;
+    status.upload_bps = up;
+    to_json(status)
+}
+
+/// Refuse une fiche de contenu X tant qu'il est masqué (lien d'une
+/// notification, d'un autre Veldra, d'un téléchargement…).
+fn hidden_adult(s: &Services, id: &str) -> Result<(), (u16, String)> {
+    let hide = s.settings.read().map_err(internal)?.hide_adult;
+    if hide && s.readers.get().is_adult(id).map_err(internal)? {
+        return Err((404, "Fiche masquée : le contenu X est masqué.".into()));
+    }
+    Ok(())
+}
+
+fn update_settings(s: &Services, change: impl FnOnce(&mut Settings)) -> Reply {
+    let (old, new) = {
+        let mut settings = s.settings.write().map_err(internal)?;
+        let old = settings.clone();
+        change(&mut settings);
+        settings
+            .save()
+            .map_err(|_| (500, "Impossible d'enregistrer les réglages.".to_owned()))?;
+        (old, settings.clone())
+    };
+    s.engine.apply(&new);
+    if new.cache_limit_mb < old.cache_limit_mb {
+        let _ = s
+            .catalogue
+            .lock()
+            .map_err(internal)?
+            .trim_peer_cache(u64::from(new.cache_limit_mb) * 1024 * 1024);
+    }
+    s.importer
+        .sync(&old.active_sources(), &new.active_sources());
+    if old.sources.peers && !new.sources.peers {
+        let _ = s
+            .catalogue
+            .lock()
+            .map_err(internal)?
+            .remove_origin(crate::peers::ORIGIN);
+    }
+    if old.shares != new.shares {
+        s.shares.sync(&new.shares);
+    }
+    to_json(new)
+}
+
+/// Relance une source d'infos tout de suite (toutes sans `source`). Les
+/// fiches qu'elle n'avait pas trouvées sont cherchées à nouveau.
+fn relaunch(s: &Services, source: Option<&str>) -> Result<(), (u16, String)> {
+    let (categories, prefix): (&[&str], &str) = match source {
+        None => {
+            s.wake_enrich.notify_one();
+            s.wake_meta.notify_one();
+            return Ok(());
+        }
+        Some("tmdb") => (&["film", "serie"], ""),
+        Some("tvmaze") => (&["film", "serie"], crate::catalogue::META_TRIED_PREFIX),
+        Some("musicbrainz") => (&["musique"], crate::catalogue::META_TRIED_PREFIX),
+        Some("openlibrary") => (&["livre"], crate::catalogue::META_TRIED_PREFIX),
+        Some("igdb") => (&["jeu"], crate::catalogue::META_TRIED_PREFIX),
+        Some("wikidata") => (
+            &["logiciel", "document"],
+            crate::catalogue::META_TRIED_PREFIX,
+        ),
+        Some(_) => return Err((400, "Source inconnue.".to_owned())),
+    };
+    s.catalogue
+        .lock()
+        .map_err(internal)?
+        .forget_tried(categories, prefix)
+        .map_err(internal)?;
+    if prefix.is_empty() {
+        s.wake_enrich.notify_one();
+    } else {
+        s.wake_meta.notify_one();
+    }
+    Ok(())
+}
+
+pub(crate) fn body<T: DeserializeOwned>(request: &mut Request) -> Result<T, (u16, String)> {
+    body_up_to(request, MAX_BODY)
+}
+
+/// Comme `body`, avec une autre taille maximale (messages avec pièce jointe).
+pub(crate) fn body_up_to<T: DeserializeOwned>(
+    request: &mut Request,
+    max: u64,
+) -> Result<T, (u16, String)> {
+    let mut raw = Vec::new();
+    request
+        .as_reader()
+        .take(max)
+        .read_to_end(&mut raw)
+        .map_err(|_| (400, "Requête illisible.".to_owned()))?;
+    serde_json::from_slice(&raw).map_err(|_| (400, "Requête invalide.".to_owned()))
+}
+
+fn to_json<T: Serialize>(value: T) -> Reply {
+    serde_json::to_value(value).map_err(internal)
+}
+
+fn internal<E: std::fmt::Display>(e: E) -> (u16, String) {
+    eprintln!("erreur interne : {e}");
+    (500, "Erreur interne du service.".into())
+}
+
+fn bad(e: anyhow::Error) -> (u16, String) {
+    (400, e.to_string())
+}
+
+/// Comparaison sans fuite de temps, pour ne pas laisser deviner le jeton.
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+/// Empreinte de torrent : 40 caractères hexadécimaux.
+fn check_hash(hash: &str) -> Result<(), (u16, String)> {
+    if hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err((400, "Empreinte invalide.".into()))
+    }
+}

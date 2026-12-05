@@ -1,0 +1,9 @@
+[Unit]
+Description=Veldra Mesh : cherche une nouvelle version toutes les 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

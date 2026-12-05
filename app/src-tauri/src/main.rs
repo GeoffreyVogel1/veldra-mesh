@@ -1,0 +1,248 @@
+//! Point d'entrée du client graphique.
+
+// Pas de console noire derrière la fenêtre sous Windows en version publiée.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod account;
+mod backup;
+mod boutique;
+mod commands;
+mod creator;
+mod firewall;
+mod fullscreen;
+mod home;
+mod instance;
+mod keycheck;
+mod keyhelper;
+mod media;
+mod messaging;
+mod offline_catalogue;
+mod plugins;
+mod proxy;
+mod seedbox;
+mod serveur;
+mod service;
+mod state;
+mod system;
+mod trailer;
+mod tray;
+mod tray_status;
+mod tv;
+mod update_prompt;
+mod weather;
+
+fn main() {
+    #[cfg(target_os = "linux")]
+    linux_rendering_workaround();
+    if let Some(url) = trailer::requested() {
+        trailer::run(url);
+        return;
+    }
+    if tray::requested() {
+        tray::run();
+        return;
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state::AppState::new())
+        // Fichiers des fonds de la Boutique, lus hors du fil de la fenêtre.
+        .register_asynchronous_uri_scheme_protocol("boutique", |_ctx, request, responder| {
+            std::thread::spawn(move || responder.respond(boutique::respond(&request)));
+        })
+        // Fichiers des téléchargements : visionneuse close, lecture en cours de route.
+        .register_asynchronous_uri_scheme_protocol("media", |_ctx, request, responder| {
+            std::thread::spawn(move || responder.respond(media::respond(&request)));
+        })
+        // Fichiers des plugins de la Boutique, pour leur iframe isolée.
+        .register_asynchronous_uri_scheme_protocol("plugin", |_ctx, request, responder| {
+            std::thread::spawn(move || responder.respond(plugins::respond(&request)));
+        })
+        // Fichiers des téléchargements : visionneuse close, lecture en cours de route.
+        .register_asynchronous_uri_scheme_protocol("media", |_ctx, request, responder| {
+            std::thread::spawn(move || responder.respond(media::respond(&request)));
+        })
+        .setup(|app| {
+            use tauri::Manager;
+            app.state::<state::AppState>().service.ensure_running();
+            fullscreen::init(app.handle());
+            instance::serve_focus(app.handle().clone());
+            Ok(())
+        })
+        // Fermeture avec une mise à jour en attente : le service passe sur la
+        // nouvelle version, qui s'ouvrira la prochaine fois. La fenêtre
+        // principale fermée, l'icône de la barre prend le relais.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Resized(_) = event {
+                fullscreen::on_resized(window);
+            }
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if update_prompt::pending() {
+                    update_prompt::restart_service_if_old();
+                }
+                if window.label() == "main" {
+                    tray::launch();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            fullscreen::fullscreen_mode,
+            fullscreen::fullscreen_leave,
+            fullscreen::fullscreen_enter,
+            commands::auth_state,
+            commands::check_pseudo,
+            commands::register,
+            commands::login,
+            commands::logout,
+            commands::network_status,
+            account::account_info,
+            account::rename_pseudo,
+            account::change_password,
+            account::set_remember,
+            account::delete_account,
+            backup::backup_export,
+            backup::backup_pick,
+            backup::backup_restore,
+            proxy::catalogue_search,
+            proxy::vpn_status,
+            proxy::vpn_wireguard_import,
+            proxy::vpn_wireguard_remove,
+            proxy::catalogue_fiche,
+            proxy::trailer_open,
+            proxy::catalogue_torrent,
+            proxy::catalogue_image,
+            proxy::catalogue_sources,
+            proxy::catalogue_import,
+            proxy::catalogue_enrich,
+            proxy::catalogue_proposals,
+            proxy::shares_list,
+            proxy::shares_torrents,
+            seedbox::seedbox_get,
+            seedbox::seedbox_save,
+            seedbox::seedbox_forget,
+            seedbox::seedbox_status,
+            seedbox::seedbox_send,
+            serveur::serveur_get,
+            serveur::serveur_save,
+            serveur::serveur_forget,
+            serveur::serveur_test,
+            serveur::serveur_trust,
+            serveur::serveur_install,
+            serveur::serveur_uninstall,
+            serveur::serveur_job,
+            serveur::serveur_state,
+            serveur::serveur_config,
+            serveur::serveur_journal,
+            serveur::serveur_action,
+            proxy::service_restart,
+            firewall::firewall_state,
+            firewall::firewall_allow,
+            proxy::torrents_list,
+            proxy::torrents_health,
+            proxy::torrent_add,
+            proxy::torrent_action,
+            media::torrent_files,
+            media::torrent_detail,
+            media::compat_status,
+            media::ffmpeg_status,
+            tv::tv_list,
+            tv::tv_search,
+            tv::tv_send,
+            tv::tv_control,
+            proxy::settings_get,
+            proxy::settings_put,
+            proxy::scan_status,
+            proxy::calendar_month,
+            proxy::calendar_save,
+            proxy::calendar_delete,
+            weather::weather,
+            update_prompt::update_pending,
+            update_prompt::update_restart,
+            proxy::maker_status,
+            proxy::maker_start,
+            system::pick_file,
+            proxy::maj_status,
+            proxy::maj_check,
+            proxy::maj_set_creator,
+            proxy::maj_forget_creator,
+            proxy::maj_publish,
+            proxy::maj_notes_get,
+            proxy::maj_notes_set,
+            proxy::app_restart,
+            system::pick_folder,
+            system::pick_torrent_file,
+            system::open_folder,
+            system::open_wireguard_download,
+            system::set_autostart,
+            system::interface_get,
+            system::interface_set,
+            system::api_keys,
+            system::api_key_set,
+            system::api_key_test,
+            keyhelper::key_helper_open,
+            messaging::messaging_heartbeat,
+            messaging::messaging_people,
+            messaging::mesh_relays,
+            messaging::chat_messages,
+            messaging::chat_send,
+            messaging::direct_messages,
+            messaging::direct_send,
+            messaging::torrent_preview,
+            creator::creator_write,
+            creator::creator_inbox,
+            boutique::boutique_list,
+            boutique::boutique_preview,
+            boutique::boutique_install,
+            boutique::boutique_captures,
+            boutique::boutique_auto,
+            boutique::boutique_uninstall,
+            boutique::boutique_hide,
+            boutique::boutique_hide_author,
+            boutique::boutique_publish,
+            boutique::boutique_installed,
+            home::notifications,
+            home::notifications_read,
+            home::notifications_remove,
+            home::follows_list,
+            home::follow_add,
+            home::follow_set,
+            home::follow_remove,
+            home::follows_seen,
+            home::follows_seasons,
+            home::follow_backdrop,
+            home::goals_get,
+            home::goals_set,
+            home::goal_set,
+            home::duplicates,
+            home::duplicates_of,
+            home::wishes_list,
+            home::wishes_search,
+            home::wish_add,
+            home::wish_withdraw,
+            plugins::plugins_list,
+            plugins::plugin_test_load,
+            plugins::plugin_test_remove,
+            plugins::save_text_file,
+        ])
+        .run(context())
+        .expect("impossible de démarrer l'application");
+}
+
+/// Configuration de l'application, avec l'interface embarquée : générée à
+/// un seul endroit pour ne l'inclure qu'une fois dans l'exécutable.
+pub(crate) fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
+/// WebKitGTK (2.42 et suivants) affiche la page par tampons DMABUF partagés
+/// avec le compositeur. Avec certains pilotes (Intel i915/Mesa, NVIDIA),
+/// sous X11 comme sous Wayland, la grille du catalogue clignote alors
+/// pendant le défilement. Le rendu classique ne présente pas ce défaut.
+/// Une valeur déjà définie par l'utilisateur est respectée.
+#[cfg(target_os = "linux")]
+fn linux_rendering_workaround() {
+    const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os(VAR).is_none() {
+        // Appelé au tout début de `main`, avant le moindre thread.
+        std::env::set_var(VAR, "1");
+    }
+}

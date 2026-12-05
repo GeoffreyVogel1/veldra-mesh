@@ -1,0 +1,51 @@
+[package]
+name = "veldrad"
+description = "Service d'arrière-plan de Veldra : nœud DHT et API locale."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tempfile = "3"
+veldra-core = { workspace = true, features = ["keychain"] }
+serde.workspace = true
+serde_json.workspace = true
+mainline = "8"
+tiny_http = "0.12"
+sha1_smol = "1"
+dirs = "6"
+rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+hex = "0.4"
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process"] }
+anyhow = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form"] }
+roxmltree = "0.20"
+igd-next = "0.16"
+walkdir = "2"
+unicode-normalization = "0.1"
+url = "2"
+base64 = "0.22"
+fs4 = { version = "0.13", features = ["sync"] }
+sha2 = "0.10"
+network-interface = "2"
+rand_core = { version = "0.6", features = ["getrandom"] }
+# Réglages › Serveur : connexion SSH au serveur relais de l'utilisateur.
+russh = { version = "0.66", default-features = false, features = ["aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+zeroize = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

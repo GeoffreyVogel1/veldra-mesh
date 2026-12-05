@@ -1,0 +1,10 @@
+[Unit]
+Description=Veldra Mesh : mise à jour du PC de développement
+
+[Service]
+Type=oneshot
+# À adapter : dossier du clone git.
+Environment=VELDRA_CODE=%h/veldra-mesh
+Environment=VELDRA_REMOTE=origin
+Environment=VELDRA_BRANCH=main
+ExecStart=%h/.local/bin/veldra-maj-dev

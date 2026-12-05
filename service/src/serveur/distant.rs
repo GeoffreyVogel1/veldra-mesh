@@ -1,0 +1,430 @@
+//! Ce que l'application fait sur le serveur : installer ou mettre à jour le
+//! relais, lire son état et son journal, changer ses réglages, le démarrer,
+//! l'arrêter ou le désinstaller. Aucune donnée de l'utilisateur n'est mise
+//! dans une ligne de commande : les seules valeurs envoyées passent par
+//! l'entrée standard (réglages en JSON, mot de passe pour `sudo`).
+
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::ssh::{self, Output, Session};
+use super::{Auth, Config};
+use crate::peers::PeerList;
+use crate::relais::RelayConfig;
+use crate::update::Updater;
+
+/// Script d'installation et de pilotage, installé comme `veldra-relais`.
+const SCRIPT: &str = include_str!("veldra-relais.sh");
+
+/// Trouve la commande `veldra-relais` (compte utilisateur ou système).
+fn relay(args: &str) -> String {
+    format!(
+        "R=\"$HOME/.local/bin/veldra-relais\"; [ -x \"$R\" ] || R=/usr/local/bin/veldra-relais; \
+         if [ ! -x \"$R\" ]; then echo ABSENT; exit 0; fi; exec \"$R\" {args}"
+    )
+}
+
+/// Tâche longue en cours ou terminée (installation, désinstallation).
+#[derive(Clone, Default, Serialize)]
+pub struct Job {
+    /// « installation » ou « desinstallation ».
+    pub kind: &'static str,
+    pub running: bool,
+    pub ok: bool,
+    pub steps: Vec<String>,
+    /// Envoi du service : octets envoyés / total.
+    pub sent: u64,
+    pub total: u64,
+    pub error: Option<String>,
+}
+
+static JOB: Mutex<Option<Job>> = Mutex::new(None);
+
+pub fn job() -> Option<Job> {
+    JOB.lock().ok().and_then(|j| j.clone())
+}
+
+fn update_job(change: impl FnOnce(&mut Job)) {
+    if let Ok(mut j) = JOB.lock() {
+        if let Some(job) = j.as_mut() {
+            change(job);
+        }
+    }
+}
+
+fn step(text: impl Into<String>) {
+    let text = text.into();
+    update_job(|j| j.steps.push(text));
+}
+
+/// Ouvre une session, retient l'empreinte à la première connexion.
+fn open(rt: &tokio::runtime::Handle, config: &mut Config) -> Result<Session, String> {
+    let secrets = super::secrets(config)?;
+    let session = rt.block_on(ssh::connect(config, &secrets))?;
+    super::remember_fingerprint(config, &session.fingerprint);
+    Ok(session)
+}
+
+fn run(
+    rt: &tokio::runtime::Handle,
+    session: &Session,
+    command: &str,
+    input: Option<&[u8]>,
+) -> Result<Output, String> {
+    rt.block_on(session.run(command, input, &|_| {}))
+}
+
+/// Une commande sur le serveur, connexion comprise.
+fn once(
+    rt: &tokio::runtime::Handle,
+    command: &str,
+    input: Option<&[u8]>,
+) -> Result<(Config, Output), String> {
+    let mut config = super::load().ok_or("Aucun serveur n'est enregistré.")?;
+    let session = open(rt, &mut config)?;
+    let out = run(rt, &session, command, input);
+    rt.block_on(session.close());
+    Ok((config, out?))
+}
+
+/// Teste la connexion : système du serveur et empreinte de sa clé.
+pub fn test(rt: &tokio::runtime::Handle) -> Result<Value, String> {
+    let cmd = "uname -sm; (. /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\") || true; id -un";
+    let (config, out) = once(rt, cmd, None)?;
+    let lines: Vec<&str> = out.stdout.lines().collect();
+    Ok(serde_json::json!({
+        "system": lines.get(1).copied().unwrap_or_default(),
+        "machine": lines.first().copied().unwrap_or_default(),
+        "user": lines.get(2).copied().unwrap_or_default(),
+        "fingerprint": config.fingerprint,
+        "installed": config.installed,
+    }))
+}
+
+/// État du relais (JSON du script), ou `{"installed": false}`.
+pub fn state(rt: &tokio::runtime::Handle) -> Result<Value, String> {
+    let (mut config, out) = once(rt, &relay("etat"), None)?;
+    let installed = out.stdout.trim() != "ABSENT";
+    if installed != config.installed {
+        config.installed = installed;
+        super::store(&config)?;
+    }
+    if !installed {
+        return Ok(serde_json::json!({ "installed": false }));
+    }
+    if !out.ok() {
+        return Err(out.error());
+    }
+    let mut state: Value =
+        serde_json::from_str(out.stdout.trim()).map_err(|_| "Réponse illisible du relais.")?;
+    state["installed"] = Value::Bool(true);
+    state["local_build"] = veldra_core::release::current_build().into();
+    Ok(state)
+}
+
+pub fn set_config(rt: &tokio::runtime::Handle, relay_config: &RelayConfig) -> Result<(), String> {
+    let json = serde_json::to_vec(relay_config).map_err(|e| e.to_string())?;
+    let (_, out) = once(rt, &relay("config"), Some(&json))?;
+    check(&out)
+}
+
+pub fn journal(rt: &tokio::runtime::Handle) -> Result<String, String> {
+    let (_, out) = once(rt, &relay("journal 300"), None)?;
+    Ok(out.stdout)
+}
+
+pub fn action(rt: &tokio::runtime::Handle, action: &str) -> Result<(), String> {
+    let args = match action {
+        "demarrer" => "demarrer",
+        "arreter" => "arreter",
+        "redemarrer" => "redemarrer",
+        _ => return Err("Action inconnue.".into()),
+    };
+    let (_, out) = once(rt, &relay(args), None)?;
+    check(&out)
+}
+
+fn check(out: &Output) -> Result<(), String> {
+    match out.stdout.trim() {
+        "ABSENT" => Err("Le relais n'est pas installé sur ce serveur.".into()),
+        _ if out.ok() => Ok(()),
+        _ => Err(out.error()),
+    }
+}
+
+/// Lance une tâche longue dans son propre fil ; refusée si une autre tourne.
+fn spawn_job(
+    kind: &'static str,
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    {
+        let mut j = JOB.lock().map_err(|_| "occupé")?;
+        if j.as_ref().is_some_and(|j| j.running) {
+            return Err("Une opération est déjà en cours sur le serveur.".into());
+        }
+        *j = Some(Job {
+            kind,
+            running: true,
+            ..Job::default()
+        });
+    }
+    std::thread::Builder::new()
+        .name("serveur".into())
+        .spawn(move || {
+            let result = work();
+            update_job(|j| {
+                j.running = false;
+                j.ok = result.is_ok();
+                j.error = result.err();
+            });
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Installe le relais, ou le remet à la version de ce PC s'il est déjà là.
+pub fn install(
+    rt: tokio::runtime::Handle,
+    updater: Arc<Updater>,
+    peers: PeerList,
+) -> Result<(), String> {
+    let mut config = super::load().ok_or("Aucun serveur n'est enregistré.")?;
+    spawn_job("installation", move || {
+        step("Connexion au serveur…");
+        let session = open(&rt, &mut config)?;
+        let find = |platform: &str| binary_for(&rt, platform, &updater, &peers);
+        let result = install_on(&rt, &session, &config, &find);
+        rt.block_on(session.close());
+        result?;
+        config.installed = true;
+        super::store(&config)
+    })
+}
+
+fn install_on(
+    rt: &tokio::runtime::Handle,
+    session: &Session,
+    config: &Config,
+    find: &dyn Fn(&str) -> Result<std::path::PathBuf, String>,
+) -> Result<(), String> {
+    let out = run(rt, session, "uname -sm", None)?;
+    let platform = platform_of(out.stdout.trim())?;
+    step(format!("Serveur {platform} joint."));
+    let binary = find(&platform)?;
+    let bytes =
+        std::fs::read(&binary).map_err(|e| format!("Service introuvable sur ce PC : {e}"))?;
+    let total = bytes.len() as u64;
+    update_job(|j| j.total = total);
+    step("Envoi du service Veldra Mesh…");
+    let upload = "umask 077; cat > \"$HOME/.veldra-relais-envoi\"";
+    let out =
+        rt.block_on(session.run(upload, Some(&bytes), &|sent| update_job(|j| j.sent = sent)))?;
+    if !out.ok() {
+        return Err(format!("Envoi refusé par le serveur : {}", out.error()));
+    }
+    let out = run(
+        rt,
+        session,
+        "umask 077; cat > \"$HOME/.veldra-relais.sh\"",
+        Some(SCRIPT.as_bytes()),
+    )?;
+    if !out.ok() {
+        return Err(out.error());
+    }
+    step("Installation du service…");
+    // Le mot de passe ne sert qu'à « sudo loginctl enable-linger » si besoin.
+    let mut password = Vec::new();
+    let mut cmd =
+        "sh \"$HOME/.veldra-relais.sh\" installer \"$HOME/.veldra-relais-envoi\"".to_owned();
+    if config.auth == Auth::Password {
+        cmd = format!("RELAIS_MDP_STDIN=1 {cmd}");
+        password = secrets_for(config)?.password.clone().into_bytes();
+        password.push(b'\n');
+    }
+    let out = run(
+        rt,
+        session,
+        &cmd,
+        (!password.is_empty()).then_some(password.as_slice()),
+    );
+    {
+        use zeroize::Zeroize;
+        password.zeroize();
+    }
+    let out = out?;
+    for line in out.stdout.lines().filter_map(|l| l.strip_prefix("ETAPE ")) {
+        step(explain(line));
+    }
+    if !out.ok() {
+        return Err(out.error());
+    }
+    step("Relais installé et démarré.");
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn secrets_for(config: &Config) -> Result<super::Secrets, String> {
+    super::secrets(config)
+}
+
+/// Essais : secrets donnés par l'environnement, sans trousseau.
+#[cfg(test)]
+fn secrets_for(_: &Config) -> Result<super::Secrets, String> {
+    Ok(tests::env_secrets())
+}
+
+/// Lignes du script traduites quand elles demandent une action.
+fn explain(line: &str) -> String {
+    match line {
+        "AVERTISSEMENT linger" => "Attention : le relais s'arrêtera à la déconnexion. \
+            Sur le serveur, en root : loginctl enable-linger <identifiant>."
+            .into(),
+        "AVERTISSEMENT loginctl absent" => {
+            "Attention : loginctl est absent, le relais peut s'arrêter à la déconnexion.".into()
+        }
+        other => other.to_owned(),
+    }
+}
+
+fn platform_of(uname: &str) -> Result<String, String> {
+    let mut parts = uname.split_whitespace();
+    let (os, arch) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    if os != "Linux" {
+        return Err(format!(
+            "Système non pris en charge : {os} (Debian, Ubuntu… requis)."
+        ));
+    }
+    let arch = match arch {
+        "x86_64" | "amd64" => "x86_64",
+        "aarch64" | "arm64" => "aarch64",
+        other => return Err(format!("Processeur non pris en charge : {other}.")),
+    };
+    Ok(format!("linux-{arch}"))
+}
+
+/// Le service à envoyer : celui de ce PC s'il tourne sur le même système,
+/// sinon celui de la dernière version publiée, demandé aux autres Veldra.
+fn binary_for(
+    rt: &tokio::runtime::Handle,
+    platform: &str,
+    updater: &Updater,
+    peers: &PeerList,
+) -> Result<std::path::PathBuf, String> {
+    if platform == veldra_core::release::platform() {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let own = exe.with_file_name("veldrad");
+        return Ok(if own.is_file() { own } else { exe });
+    }
+    step(format!(
+        "Recherche du service pour {platform} sur le réseau…"
+    ));
+    rt.block_on(updater.package_file(platform, "veldrad", peers))
+}
+
+pub fn uninstall(rt: tokio::runtime::Handle, with_data: bool) -> Result<(), String> {
+    let mut config = super::load().ok_or("Aucun serveur n'est enregistré.")?;
+    spawn_job("desinstallation", move || {
+        step("Connexion au serveur…");
+        let session = open(&rt, &mut config)?;
+        let args = if with_data {
+            "desinstaller --donnees"
+        } else {
+            "desinstaller"
+        };
+        let out = run(&rt, &session, &relay(args), None);
+        rt.block_on(session.close());
+        let out = out?;
+        for line in out.stdout.lines().filter_map(|l| l.strip_prefix("ETAPE ")) {
+            step(line);
+        }
+        if out.stdout.trim() != "ABSENT" && !out.ok() {
+            return Err(out.error());
+        }
+        config.installed = false;
+        super::store(&config)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn platforms_are_read() {
+        assert_eq!(platform_of("Linux x86_64").unwrap(), "linux-x86_64");
+        assert_eq!(platform_of("Linux aarch64").unwrap(), "linux-aarch64");
+        assert!(platform_of("FreeBSD amd64").is_err());
+        assert!(platform_of("Linux armv7l").is_err());
+    }
+
+    pub fn env_secrets() -> super::super::Secrets {
+        super::super::Secrets {
+            password: std::env::var("VELDRA_TEST_SSH_PASSWORD").unwrap_or_default(),
+            key: String::new(),
+            passphrase: None,
+        }
+    }
+
+    /// Installation réelle sur un serveur d'essai (conteneur Ubuntu/Debian
+    /// avec systemd et sshd). Lancé seulement à la main :
+    /// VELDRA_TEST_SSH=hôte:port:utilisateur VELDRA_TEST_SSH_PASSWORD=…
+    /// VELDRA_TEST_BINAIRE=target/release/veldrad cargo test -- --ignored vrai_serveur
+    #[test]
+    #[ignore]
+    fn vrai_serveur() {
+        let target = std::env::var("VELDRA_TEST_SSH").expect("VELDRA_TEST_SSH");
+        let mut parts = target.split(':');
+        let config = Config {
+            host: parts.next().unwrap().into(),
+            port: parts.next().unwrap().parse().unwrap(),
+            username: parts.next().unwrap().into(),
+            auth: Auth::Password,
+            fingerprint: String::new(),
+            installed: false,
+        };
+        let binary = std::path::PathBuf::from(std::env::var("VELDRA_TEST_BINAIRE").unwrap());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let rt = runtime.handle().clone();
+        let secrets = env_secrets();
+        let session = rt.block_on(ssh::connect(&config, &secrets)).unwrap();
+        println!("empreinte {}", session.fingerprint);
+        *JOB.lock().unwrap() = Some(Job::default());
+        let result = install_on(&rt, &session, &config, &|_| Ok(binary.clone()));
+        println!("{:#?}", job().unwrap().steps);
+        result.unwrap();
+        for cmd in ["etat", "journal 20"] {
+            let out = run(&rt, &session, &relay(cmd), None).unwrap();
+            println!("{cmd} ({}) : {}\n{}", out.code, out.stdout, out.stderr);
+            assert!(out.ok());
+        }
+        let mut relay_config: RelayConfig = {
+            let out = run(&rt, &session, &relay("etat"), None).unwrap();
+            let v: Value = serde_json::from_str(out.stdout.trim()).unwrap();
+            serde_json::from_value(v["config"].clone()).unwrap()
+        };
+        relay_config.cache_limit_mb = 2048;
+        let json = serde_json::to_vec(&relay_config).unwrap();
+        let out = run(&rt, &session, &relay("config"), Some(&json)).unwrap();
+        println!("config : {} {}", out.stdout, out.stderr);
+        assert!(out.ok());
+        let out = run(&rt, &session, &relay("etat"), None).unwrap();
+        assert!(
+            out.stdout.contains("\"cache_limit_mb\":2048"),
+            "{}",
+            out.stdout
+        );
+        rt.block_on(session.close());
+    }
+
+    #[test]
+    fn script_errors_are_readable() {
+        let out = Output {
+            code: 1,
+            stdout: "ETAPE x\n".into(),
+            stderr: "ERREUR systemd est requis\n".into(),
+        };
+        assert_eq!(out.error(), "systemd est requis");
+    }
+}

@@ -1,0 +1,30 @@
+/* Plugins de la Boutique : leur iframe isolée (page du menu, appli de
+   l'Accueil), l'accord avant installation, et le guide pour les créer. */
+
+.plugin-frame { display: block; width: 100%; height: 100%; border: 0; border-radius: var(--radius-md); background: var(--color-surface); }
+
+.view--plugin { grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+.plugin-page { min-height: 60vh; height: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+
+.os-win__body.plugin-window { display: block; height: 100%; padding: 0; overflow: hidden; }
+.plugin-window .plugin-frame { border-radius: 0; }
+
+.boutique-badge--plugin { background: var(--color-accent); color: var(--color-background); }
+.boutique__plugins-head { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
+.boutique-detail__perms { display: grid; gap: var(--space-2); }
+.boutique-detail__perms h4 { font-size: 0.9rem; }
+.boutique-detail__note { font-size: 0.8rem; color: var(--color-warning); }
+
+.plugin-perms { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
+.plugin-perms__item { display: grid; gap: 2px; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--color-primary); border-radius: var(--radius-sm); background: var(--color-surface); }
+.plugin-perms__item span { font-size: 0.82rem; color: var(--color-text-muted); }
+.plugin-perms__item--internet, .plugin-perms__item--downloads { border-left-color: var(--color-warning); }
+.plugin-perms__none { font-size: 0.85rem; color: var(--color-text-muted); }
+
+.plugin-confirm__sub { font-size: 0.95rem; }
+.plugin-confirm__never { font-size: 0.82rem; color: var(--color-text-muted); }
+.plugin-confirm__name { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.85rem; }
+
+.plugin-guide { display: grid; gap: var(--space-3); }
+.plugin-guide__lead { color: var(--color-text-muted); }
+.plugin-guide__text { margin: 0; padding: var(--space-4); overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.5; white-space: pre-wrap; }

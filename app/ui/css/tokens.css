@@ -1,0 +1,153 @@
+/**
+ * Design tokens : seule source des couleurs, espacements et durées.
+ * Aucune couleur n'est écrite en dur ailleurs. Palette reprise de Veldra.
+ */
+:root {
+    --accent-bleu: #4f7cff;
+    --accent-turquoise: #00b8a2;
+    --accent-violet: #8b5cf6;
+    --accent-rose: #e5488f;
+    --accent-orange: #f07a24;
+    --accent-vert: #22a861;
+    --color-primary: var(--accent-bleu);
+    --color-primary-hover: color-mix(in srgb, var(--color-primary) 80%, white);
+    --color-accent: #00d2b8;
+    --color-violet: #a06bff;
+    --color-focus-ring: color-mix(in srgb, var(--color-primary) 30%, transparent);
+
+    --color-success: #2ecc71;
+    --color-warning: #f5a524;
+    --color-danger: #f04452;
+    --color-on-solid: #ffffff;
+    --color-overlay: rgb(0 0 0 / 55%);
+
+    --color-background: #0e1117;
+    --color-surface: #161b22;
+    --color-surface-raised: #1e242d;
+    --color-border: #2a313c;
+    --color-text: #eef3f9;
+    --color-text-muted: #aeb9c4;
+    --color-glow: color-mix(in srgb, var(--color-primary) 18%, transparent);
+
+    --font-size-base: 15px;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", monospace;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-12: 3rem;
+
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 6px;
+    --radius-full: 999px;
+    --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
+    --shadow-lg: 0 24px 60px rgb(0 0 0 / 45%);
+
+    --duration-fast: 120ms;
+    --duration-base: 200ms;
+    --easing: cubic-bezier(0.4, 0, 0.2, 1);
+
+    --sidebar-width: 240px;
+    --sidebar-collapsed-width: 60px;
+    --activity-width: 288px;
+    --activity-collapsed-width: 52px;
+    --topbar-height: 60px;
+
+    /* Couleurs des affiches générées, une par catégorie. */
+    --cat-film: #4f7cff;
+    --cat-serie: #a06bff;
+    --cat-musique: #e5488f;
+    --cat-livre: #f5a524;
+    --cat-document: #5ba3c9;
+    --cat-logiciel: #00d2b8;
+    --cat-jeu: #2ecc71;
+    --cat-image: #f07a24;
+    --cat-autre: #8a96a3;
+
+    /* Fonds d'écran du bureau (Accueil). */
+    --wp-aurore-1: #0b1d3a;
+    --wp-aurore-2: #1fb5a6;
+    --wp-aurore-3: #6c3bd1;
+    --wp-ocean-1: #031926;
+    --wp-ocean-2: #0b5d7a;
+    --wp-ocean-3: #3ec1d3;
+    --wp-crepuscule-1: #2b1040;
+    --wp-crepuscule-2: #e5488f;
+    --wp-crepuscule-3: #f5a524;
+    --wp-foret-1: #0a1f14;
+    --wp-foret-2: #1f6b3e;
+    --wp-foret-3: #a3d96b;
+    --wp-nuit-1: #05070c;
+    --wp-nuit-2: #141a2a;
+    --wp-nuit-3: #e9eef7;
+    --wp-grille-line: rgb(255 255 255 / 6%);
+    --wp-essaim-1: #081226;
+    --wp-essaim-2: #10234a;
+    --wp-essaim-3: #7fa6ff;
+    --wp-essaim-4: #00d2b8;
+    --wp-essaim-5: #a06bff;
+    --wp-pieces-1: #0c0f1a;
+    --wp-pieces-2: #151a2e;
+    --wp-pieces-3: #8b5cf6;
+    --wp-pieces-4: #22c6a8;
+    --wp-pieces-5: #4f7cff;
+    --wp-dht-1: #04060d;
+    --wp-dht-2: #121a33;
+    --wp-dht-3: #c9d6f2;
+    --wp-dht-4: #f5a524;
+    --wp-dht-5: #e5488f;
+    --wp-flux-1: #071a1e;
+    --wp-flux-2: #0b2d3c;
+    --wp-flux-3: #3ec1d3;
+    --wp-flux-4: #2ecc71;
+    --wp-flux-5: #f07a24;
+    --os-text: #f4f7fb;
+    --os-shadow-text: 0 1px 3px rgb(0 0 0 / 70%);
+    --os-glass: rgb(16 20 28 / 62%);
+    --os-solid: #161b24;
+    --os-selected: rgb(255 255 255 / 16%);
+}
+
+/* Personnalisation (Réglages > Apparence), posée sur <html>. */
+[data-accent="turquoise"] { --color-primary: var(--accent-turquoise); }
+[data-accent="violet"] { --color-primary: var(--accent-violet); }
+[data-accent="rose"] { --color-primary: var(--accent-rose); }
+[data-accent="orange"] { --color-primary: var(--accent-orange); }
+[data-accent="vert"] { --color-primary: var(--accent-vert); }
+
+[data-text="grand"] { --font-size-base: 17px; }
+
+[data-density="compacte"] {
+    --space-4: 0.75rem;
+    --space-5: 1rem;
+    --space-6: 1.1rem;
+    --space-8: 1.4rem;
+    --space-12: 2rem;
+}
+
+[data-motion="off"] {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+}
+
+[data-theme="light"] {
+    --color-background: #f4f6fa;
+    --color-surface: #ffffff;
+    --color-surface-raised: #ffffff;
+    --color-border: #dde3ea;
+    --color-text: #131820;
+    --color-text-muted: #556170;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --duration-fast: 0ms;
+        --duration-base: 0ms;
+    }
+}

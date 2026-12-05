@@ -1,0 +1,184 @@
+//! Routes de messagerie du serveur public (celui des fiches, port 47812).
+//!
+//! Tout ce qui sort est scellé pour le service qui le demande, sauf les
+//! présences, qui sont publiques par nature (pseudo, salon et clés publiques,
+//! signés par chaque utilisateur).
+
+use std::io::Read;
+use std::net::{SocketAddr, SocketAddrV4};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tiny_http::{Header, Method, Request, Response};
+use veldra_core::messaging::{is_hex_key, is_room, Presence};
+
+use super::{now, Letter, Messaging};
+
+/// Une lettre peut porter une pièce jointe (500 Ko au plus, encodée deux fois).
+const MAX_BODY: u64 = 4 * 1024 * 1024;
+/// Pas plus d'utilisateurs annoncés par un même service.
+pub const MAX_USERS: usize = 32;
+
+#[derive(Serialize, Deserialize)]
+pub struct Announced {
+    pub presence: Presence,
+    pub online: bool,
+}
+
+/// Présences d'un service : celles qu'il donne, et celles qu'il envoie aux
+/// autres (avec son port, pour être joint même s'il n'est pas au rendez-vous).
+#[derive(Serialize, Deserialize)]
+pub struct Presences {
+    pub node: String,
+    #[serde(default)]
+    pub port: u16,
+    pub users: Vec<Announced>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Envelope {
+    pub sealed: String,
+}
+
+type Reply = Response<std::io::Cursor<Vec<u8>>>;
+
+/// Répond à une route de messagerie ; `None` si la route n'en est pas une.
+pub fn handle(m: &Messaging, request: &mut Request) -> Option<Reply> {
+    let url = request.url().to_owned();
+    let (path, query) = url.split_once('?').unwrap_or((url.as_str(), ""));
+    let method = request.method().clone();
+    let reply = match (method, path) {
+        (Method::Get, "/v1/presence") => Ok(json!(m.presences(0))),
+        (Method::Post, "/v1/presence") => announce(m, request),
+        (Method::Post, "/v1/courrier") => body::<Envelope>(request)
+            .and_then(|e| m.open_from::<Letter>(&e.sealed).ok_or(()))
+            .map(|letter| {
+                m.receive(letter);
+                json!({})
+            }),
+        (Method::Get, "/v1/attente") => param(query, "noeud")
+            .filter(|n| is_hex_key(n))
+            .and_then(|node| m.pending_for(&node))
+            .map(|sealed| json!(Envelope { sealed }))
+            .ok_or(()),
+        (Method::Get, "/v1/salon") => match (param(query, "noeud"), param(query, "salon")) {
+            (Some(node), Some(room)) if is_hex_key(&node) && is_room(&room) => {
+                let recent = m
+                    .rooms
+                    .lock()
+                    .map(|r| r.backlog(&room, now()))
+                    .unwrap_or_default();
+                m.seal_for(&node, &recent)
+                    .map(|sealed| json!(Envelope { sealed }))
+                    .ok_or(())
+            }
+            _ => Err(()),
+        },
+        _ => return None,
+    };
+    let json = Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
+    Some(match reply {
+        Ok(value) => Response::from_string(value.to_string()).with_header(json),
+        Err(()) => Response::from_string("{}")
+            .with_status_code(400)
+            .with_header(json),
+    })
+}
+
+fn announce(m: &Messaging, request: &mut Request) -> Result<serde_json::Value, ()> {
+    let ip = match request.remote_addr() {
+        Some(SocketAddr::V4(a)) if m.may_call(*a.ip()) => *a.ip(),
+        _ => return Err(()),
+    };
+    let p: Presences = body(request)?;
+    if p.port == 0 {
+        return Err(());
+    }
+    m.merge(SocketAddrV4::new(ip, p.port), p);
+    Ok(json!({}))
+}
+
+fn body<T: serde::de::DeserializeOwned>(request: &mut Request) -> Result<T, ()> {
+    let mut raw = Vec::new();
+    request
+        .as_reader()
+        .take(MAX_BODY)
+        .read_to_end(&mut raw)
+        .map_err(|_| ())?;
+    serde_json::from_slice(&raw).map_err(|_| ())
+}
+
+fn param(query: &str, name: &str) -> Option<String> {
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_owned())
+}
+
+impl Messaging {
+    /// Présences des utilisateurs de ce PC.
+    pub(super) fn presences(&self, port: u16) -> Presences {
+        let users = self
+            .directory
+            .lock()
+            .map(|d| d.local())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(presence, online)| Announced { presence, online })
+            .collect();
+        Presences {
+            node: self.node_hex.clone(),
+            port,
+            users,
+        }
+    }
+
+    /// Range les présences données par un autre service, après vérification.
+    pub(super) fn merge(&self, route: SocketAddrV4, p: Presences) {
+        if p.node == self.node_hex || !is_hex_key(&p.node) {
+            return;
+        }
+        let now = now();
+        let valid = p
+            .users
+            .into_iter()
+            .take(MAX_USERS)
+            .filter(|a| a.presence.node == p.node && a.presence.is_valid(now))
+            .map(|a| (a.presence, a.online));
+        if let Ok(mut d) = self.directory.lock() {
+            d.merge_remote(route, valid, now);
+        }
+    }
+
+    /// Courrier en attente pour un service, scellé pour lui.
+    fn pending_for(&self, node: &str) -> Option<String> {
+        let now = now();
+        let pending = self.store.lock().ok()?.all_pending(now).ok()?;
+        // Une réponse reste sous 6 Mo (scellée puis en hexadécimal, 12 Mo) :
+        // le reste partira à la relève suivante.
+        let mut budget: usize = 6 * 1024 * 1024;
+        let mine: Vec<_> = pending
+            .into_iter()
+            .filter(|p| self.node_for(p).is_some_and(|n| n == node))
+            .take_while(|p| match budget.checked_sub(p.letter.len()) {
+                Some(rest) => {
+                    budget = rest;
+                    true
+                }
+                None => false,
+            })
+            .collect();
+        let letters: Vec<Letter> = mine
+            .iter()
+            .filter_map(|p| serde_json::from_str(&p.letter).ok())
+            .collect();
+        let sealed = self.seal_for(node, &letters)?;
+        if let Ok(store) = self.store.lock() {
+            for p in &mine {
+                let _ = store.picked_up(p.id, now);
+            }
+        }
+        Some(sealed)
+    }
+}

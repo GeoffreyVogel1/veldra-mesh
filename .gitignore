@@ -1,0 +1,12 @@
+/target
+/app/src-tauri/target
+/app/src-tauri/gen
+node_modules/
+*.log
+.env
+.env.*
+# Profils et clés : jamais dans le dépôt.
+profiles/
+*.key
+/app/src-tauri/binaries
+.claude/

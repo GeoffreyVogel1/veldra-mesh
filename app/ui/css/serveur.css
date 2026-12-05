@@ -1,0 +1,12 @@
+/* Réglages › Serveur : relais Veldra Mesh sur le serveur de l'utilisateur. */
+.srv-key { font-family: var(--font-mono, monospace); font-size: 0.8rem; resize: vertical; min-height: 6rem; }
+.srv-file { display: none; }
+.srv-auth { display: grid; gap: var(--space-3); }
+.srv-auth[hidden] { display: none; }
+.srv-subtitle { font-size: 0.88rem; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.srv-steps { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: var(--space-5); font-size: 0.86rem; color: var(--color-text-muted); }
+.srv-steps__error { color: var(--color-danger); font-weight: 600; }
+.srv-confirm { display: grid; gap: var(--space-3); }
+.srv-new-source { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.srv-journal-box summary { cursor: pointer; }
+.srv-journal { max-height: 360px; margin: 0; padding: var(--space-3); overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-background); font-family: var(--font-mono, monospace); font-size: 0.76rem; line-height: 1.45; white-space: pre-wrap; word-break: break-all; }

@@ -1,0 +1,59 @@
+/* Onglet Scan : sources d'infos en direct et catalogue par catégorie. */
+.scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); }
+.scan-card { display: grid; gap: var(--space-3); align-content: start; }
+.scan-card__head { display: flex; align-items: center; gap: var(--space-2); }
+.scan-card__title { flex: 1; font-size: 1rem; }
+.scan-card__dot { width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--color-text-muted); }
+.scan-card--running .scan-card__dot { background: var(--color-success); box-shadow: 0 0 8px var(--color-success); animation: scan-blink 1.2s var(--easing) infinite alternate; }
+.scan-card--done .scan-card__dot { background: var(--color-primary); }
+.scan-card--nokey .scan-card__dot { background: var(--color-warning); }
+.scan-card--error .scan-card__dot { background: var(--color-danger); }
+@keyframes scan-blink { to { opacity: 0.35; } }
+.scan-card__what, .scan-card__when { color: var(--color-text-muted); font-size: 0.85rem; }
+.scan-card__figures { display: flex; gap: var(--space-5); flex-wrap: wrap; }
+.scan-card__current { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-card__error { color: var(--color-danger); font-size: 0.85rem; overflow-wrap: anywhere; }
+
+.scan-rows { display: grid; gap: var(--space-1); }
+.scan-row { display: grid; grid-template-columns: 1.2fr 0.7fr 2fr 0.9fr 0.9fr; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.scan-row--head { color: var(--color-text-muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.scan-row__cat { font-weight: 600; }
+.scan-row__image { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; }
+.scan-bar { height: 8px; border-radius: var(--radius-full); background: var(--color-surface-raised); overflow: hidden; }
+.scan-bar__fill { display: block; height: 100%; width: var(--fill, 0%); background: var(--color-primary); transition: width 600ms var(--easing); }
+.scan-bar__fill[data-category="film"] { background: var(--cat-film); }
+.scan-bar__fill[data-category="serie"] { background: var(--cat-serie); }
+.scan-bar__fill[data-category="musique"] { background: var(--cat-musique); }
+.scan-bar__fill[data-category="livre"] { background: var(--cat-livre); }
+.scan-bar__fill[data-category="jeu"] { background: var(--cat-jeu); }
+.scan-bar__fill[data-category="logiciel"] { background: var(--cat-logiciel); }
+.scan-bar__fill[data-category="document"] { background: var(--cat-document); }
+.scan-bar__fill[data-category="image"] { background: var(--cat-image); }
+.scan-bar__fill[data-category="autre"] { background: var(--cat-autre); }
+
+@media (max-width: 700px) {
+    .scan-row { grid-template-columns: 1fr 1fr 1fr; }
+    .scan-row > :nth-child(4), .scan-row > :nth-child(5) { display: none; }
+}
+.scan-page { display: grid; gap: var(--space-4); }
+.scan-page__head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--space-3); }
+
+/* Bandeau du catalogue */
+.scan-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font: inherit; text-align: start; color: inherit; background: var(--color-surface); cursor: pointer; }
+.scan-strip:hover { border-color: var(--color-primary); }
+.scan-strip:empty, .scan-strip[hidden] { display: none; }
+.scan-strip-wrap { position: relative; }
+.scan-strip-wrap[hidden] { display: none; }
+.scan-strip-wrap .scan-strip { padding-inline-end: calc(var(--space-3) + 36px); }
+.scan-strip__close { position: absolute; top: 50%; right: var(--space-2); translate: 0 -50%; }
+.scan-snooze { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 50; display: grid; min-width: 200px; padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-raised); box-shadow: var(--shadow-lg); }
+.scan-snooze[hidden] { display: none; }
+.scan-snooze__title { padding: var(--space-2) var(--space-3); font-size: 0.8rem; color: var(--color-text-muted); }
+.scan-snooze__item { padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.scan-snooze__item:hover, .scan-snooze__item:focus-visible { background: var(--color-primary); color: var(--color-on-solid); outline: none; }
+.scan-pill { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-sm); font-size: 0.78rem; background: var(--color-surface-raised); }
+.scan-pill__text { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.scan-pill .scan-card__dot { width: 8px; height: 8px; }
+.scan-strip__more { margin-inline-start: auto; font-size: 0.8rem; color: var(--color-primary); }
+.scan-card__rerun { justify-self: start; }
+.catalogue-sync { margin: 0; font-size: 0.78rem; color: var(--color-text-muted); }

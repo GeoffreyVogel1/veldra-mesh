@@ -1,0 +1,329 @@
+/**
+ * Catalogue : onglets par catégorie avec compteurs, recherche (barre du
+ * haut), filtres d'année, tri, grille d'affiches et fiche détaillée.
+ * Tout le contenu des fiches vient du réseau : il passe par `el()`, jamais
+ * par du HTML.
+ */
+import { api } from './api.js';
+import { bindFilterPopover, bindViewModes, buildFilterPanel, readFilters } from './catalogue-filters.js';
+import { CATEGORIES, card, lazyImages, originLabel, poster, spread } from './catalogue-cards.js';
+import { ficheExtras } from './fiche-extras.js';
+import { renderShowcase } from './catalogue-showcase.js';
+import { seedboxButton } from './seedbox.js';
+import { locale, t } from './i18n.js';
+import { bindDialog, debounce, el, errorMessage, formatBytes, formatDate, icon, toast } from './ui.js';
+
+export { CATEGORIES, episodeBadge, poster } from './catalogue-cards.js';
+const PAGE = 50;
+
+/** Remplit une liste déroulante avec les catégories, traduites. */
+export function fillCategories(select, selected = 'film') {
+    select.replaceChildren(...CATEGORIES.map((c) => new Option(t(`category.${c}`), c, false, c === selected)));
+}
+
+export function initCatalogue() {
+    const view = document.querySelector('[data-view="catalogue"]');
+    const grid = view.querySelector('[data-cat-grid]');
+    const chips = view.querySelector('[data-cat-chips]');
+    const genres = view.querySelector('[data-cat-genres]');
+    const filters = view.querySelector('[data-cat-filters]');
+    const more = view.querySelector('[data-cat-more]');
+    const showcase = view.querySelector('[data-cat-showcase]');
+    const search = document.querySelector('[data-search]');
+    const dialog = document.getElementById('fiche-dialog');
+    bindDialog(dialog);
+
+    const state = {
+        category: null, genre: null, query: '', offset: 0, loaded: false, request: 0,
+        mode: 'affiches', items: [], memo: { recent: [], waiting: [] }, work: null,
+    };
+    // « Voir tous les torrents de la série » : bandeau au-dessus de la grille.
+    const workBar = el('div', { class: 'cat-work', hidden: true });
+    genres.after(workBar);
+    document.addEventListener('catalogue:work', (event) => {
+        dialog.close();
+        const { work, title } = event.detail;
+        if (!work) {
+            search.value = title;
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+        state.work = { work, title };
+        state.genre = null;
+        location.hash = 'catalogue';
+        showWork();
+        load();
+    });
+    function showWork() {
+        workBar.hidden = !state.work;
+        if (!state.work) return workBar.replaceChildren();
+        workBar.replaceChildren(
+            el('span', { class: 'cat-work__text', text: t('cat.workShown', { title: state.work.title }) }),
+            el('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: () => { state.work = null; showWork(); load(); } },
+                icon('close', 'icon--sm'), t('cat.workClear')));
+    }
+
+    // Ouvrir une fiche depuis une autre vue (un téléchargement, par exemple).
+    document.addEventListener('fiche:open', (event) => {
+        location.hash = 'catalogue';
+        openFiche(dialog, event.detail);
+    });
+    const images = lazyImages(document.getElementById('content'));
+
+    buildFilterPanel(filters);
+    function query() {
+        return {
+            ...readFilters(filters),
+            category: state.category,
+            genre: state.genre,
+            query: state.query,
+            work: state.work?.work ?? null,
+            offset: state.offset,
+            limit: PAGE,
+        };
+    }
+
+    async function load(append = false) {
+        state.offset = append ? state.offset + PAGE : 0;
+        const ticket = ++state.request;
+        try {
+            const result = await api.catalogueSearch(query());
+            if (ticket !== state.request) return; // une recherche plus récente a pris le relais
+            renderChips(chips, result.counts, state.category);
+            renderGenres(genres, result.genres ?? [], state.genre, result.total);
+            lastCounts = JSON.stringify([result.counts, result.genres, result.total]);
+            if (!append) state.memo = { recent: [], waiting: [] };
+            const last = state.offset + result.items.length >= result.total;
+            const items = spread(result.items, state.memo, last);
+            state.items = append ? [...state.items, ...items] : items;
+            const cards = items.map(makeCard);
+            if (append) grid.append(...cards);
+            else grid.replaceChildren(...cards);
+            if (state.mode === 'vitrine') drawShowcase();
+            more.hidden = last;
+            view.querySelector('[data-cat-empty]').hidden = result.total > 0;
+            view.querySelector('[data-cat-summary]').textContent = summary(result.total, state.query) + (result.offline ? ` · ${t('cat.offline')}` : '');
+            showSuggestion(result.suggestion);
+            state.loaded = true;
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        }
+    }
+
+    /**
+     * Met à jour les chiffres (onglets, genres, total) sans toucher à la
+     * grille : rien ne clignote, l'affichage reste où il est. Seuls les
+     * éléments dont le chiffre a changé sont redessinés.
+     */
+    let lastCounts = '';
+    async function refreshCounts() {
+        if (!state.loaded || view.hidden) return;
+        const ticket = state.request;
+        try {
+            const result = await api.catalogueSearch({ ...query(), offset: 0, limit: 1 });
+            if (ticket !== state.request) return; // une recherche a eu lieu entre-temps
+            const counts = JSON.stringify([result.counts, result.genres, result.total]);
+            if (counts === lastCounts) return;
+            lastCounts = counts;
+            renderChips(chips, result.counts, state.category);
+            renderGenres(genres, result.genres ?? [], state.genre, result.total);
+            more.hidden = state.offset + PAGE >= result.total;
+            view.querySelector('[data-cat-empty]').hidden = result.total > 0 || grid.children.length > 0;
+            view.querySelector('[data-cat-summary]').textContent = summary(result.total, state.query) + (result.offline ? ` · ${t('cat.offline')}` : '');
+        } catch {
+            /* service indisponible : nouvel essai au prochain tour */
+        }
+    }
+    setInterval(refreshCounts, 30_000);
+
+    chips.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-category]');
+        if (!chip) return;
+        state.category = chip.dataset.category || null;
+        state.genre = null;
+        load();
+    });
+    genres.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-genre]');
+        if (!chip) return;
+        state.genre = chip.dataset.genre || null;
+        load();
+    });
+    filters.addEventListener('input', debounce(() => load(), 300));
+    bindFilterPopover(view.querySelector('[data-filter-pop]'), filters);
+    filters.addEventListener('submit', (event) => event.preventDefault());
+    // Réinitialiser garde le réglage du contenu X, qui n'est pas un filtre.
+    filters.addEventListener('reset', () => {
+        const keep = filters.elements.adult.value;
+        setTimeout(() => {
+            filters.elements.adult.value = keep;
+            filters.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    });
+    more.addEventListener('click', () => load(true));
+
+    // « Vouliez-vous dire… ? » : un clic relance la recherche sur ce titre.
+    const suggest = view.querySelector('[data-cat-suggest]');
+    const showSuggestion = (title) => {
+        suggest.hidden = !title;
+        suggest.textContent = title ? t('cat.didYouMean', { title }) : '';
+        suggest.dataset.title = title ?? '';
+    };
+    suggest.addEventListener('click', () => {
+        search.value = suggest.dataset.title;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const makeCard = (item) => card(item, () => openFiche(dialog, item.id), images);
+    const drawShowcase = () => renderShowcase(showcase, state.items, {
+        byGenre: Boolean(state.category), makeCard, images, open: (item) => openFiche(dialog, item.id),
+    });
+    bindViewModes(view.querySelector('[data-cat-modes]'), grid, (mode) => {
+        state.mode = mode;
+        grid.hidden = mode === 'vitrine';
+        showcase.hidden = mode !== 'vitrine';
+        if (mode === 'vitrine') drawShowcase();
+        else showcase.replaceChildren();
+    });
+
+    const onSearch = debounce(() => {
+        state.query = search.value.trim();
+        if (location.hash !== '#catalogue') location.hash = 'catalogue';
+        load();
+    }, 250);
+    search.addEventListener('input', onSearch);
+
+    // Contenu X : même réglage que dans Réglages, modifiable sur place.
+    const adult = filters.elements.adult;
+    const showAdultSetting = (s) => { adult.value = s.hide_adult ? 'masque' : 'affiche'; };
+    adult.addEventListener('change', async () => {
+        try {
+            const current = await api.settings();
+            const saved = await api.saveSettings({ ...current, hide_adult: adult.value === 'masque' });
+            document.dispatchEvent(new CustomEvent('settings:changed', { detail: saved }));
+            load();
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        }
+    });
+    document.addEventListener('settings:changed', (event) => showAdultSetting(event.detail));
+    api.settings().then(showAdultSetting).catch(() => {});
+
+    document.addEventListener('view:show', (event) => {
+        if (event.detail !== 'catalogue') return;
+        if (!state.loaded) load();
+        else refreshCounts();
+    });
+    document.addEventListener('catalogue:changed', () => { state.loaded = false; });
+    document.addEventListener('catalogue:synced', refreshCounts);
+}
+
+function summary(total, query) {
+    if (query) return t(total === 1 ? 'cat.resultsOne' : 'cat.results', { n: total, q: query });
+    return t(total === 1 ? 'cat.totalOne' : 'cat.total', { n: total });
+}
+
+function renderChips(container, counts, active) {
+    const map = new Map(counts);
+    const all = counts.reduce((sum, [, n]) => sum + n, 0);
+    const chip = (value, label, n) => el('button', {
+        class: 'chip',
+        type: 'button',
+        'aria-pressed': String((value || null) === active),
+        dataset: { category: value },
+    }, label, el('span', { class: 'chip__count', text: n.toLocaleString(locale()) }));
+    container.replaceChildren(
+        chip('', t('cat.all'), all),
+        ...CATEGORIES.map((c) => chip(c, t(`category.${c}`), map.get(c) ?? 0)),
+    );
+}
+
+/** Sous-catégories de la catégorie choisie, avec leurs compteurs. */
+function renderGenres(container, genres, active, total) {
+    container.hidden = genres.length === 0;
+    if (container.hidden) return;
+    const chip = (value, label, n) => el('button', {
+        class: 'chip chip--sm',
+        type: 'button',
+        'aria-pressed': String((value || null) === active),
+        dataset: { genre: value },
+    }, label, n !== null && el('span', { class: 'chip__count', text: n.toLocaleString(locale()) }));
+    container.replaceChildren(
+        chip('', t('cat.allGenres'), active ? null : total),
+        ...genres.map(([g, n]) => chip(g, t(`genre.${g}`), n)),
+    );
+}
+
+async function openFiche(dialog, id) {
+    const body = dialog.querySelector('[data-fiche-body]');
+    try {
+        const f = await api.catalogueFiche(id);
+        dialog.querySelector('.modal__title').textContent = t(`category.${f.category}`);
+        body.replaceChildren(ficheView(f));
+        if (!dialog.open) dialog.showModal();
+    } catch (err) {
+        toast(errorMessage(err), 'error');
+    }
+}
+
+function ficheView(f) {
+    const rows = [];
+    const row = (label, value) => {
+        if (value === null || value === undefined || value === '') return;
+        rows.push(el('dt', { text: label }), el('dd', { text: String(value) }));
+    };
+    for (const key of f.detail_keys) row(t(`detail.${key}`), f.details?.[key]);
+    row(t('cat.size'), f.size_bytes ? formatBytes(f.size_bytes) : null);
+    row(t('cat.licence'), f.licence);
+    row(t('cat.publisher'), `${f.publisher_name} · ${f.publisher_fingerprint}`);
+    row(t('cat.origin'), originLabel(f.origin));
+    row(t('cat.published'), f.published_at ? formatDate(f.published_at) : null);
+
+    const download = el('button', { class: 'btn btn--primary btn--block', type: 'button' }, icon('download', 'icon--sm'), t('cat.download'));
+    if (!f.magnet) download.disabled = true;
+    download.addEventListener('click', async () => {
+        try {
+            await api.torrentAdd(f.magnet);
+            toast(t('dl.added', { name: f.title }));
+            location.hash = 'telechargements';
+            download.closest('dialog').close();
+        } catch (err) {
+            toast(errorMessage(err), 'error');
+        }
+    });
+
+    const trailer = ['film', 'serie'].includes(f.category) && el('button', {
+        class: 'btn btn--ghost btn--block', type: 'button',
+        onclick: async () => {
+            trailer.disabled = true;
+            try {
+                await api.trailerOpen(f.id, locale().slice(0, 2).toLowerCase());
+            } catch (err) {
+                toast(errorMessage(err), 'error');
+            } finally {
+                trailer.disabled = false;
+            }
+        },
+    }, icon('play', 'icon--sm'), t('cat.trailer'));
+
+    const allOfWork = ['film', 'serie'].includes(f.category) && el('button', {
+        class: 'btn btn--ghost btn--sm btn--block fiche__work', type: 'button',
+        onclick: () => document.dispatchEvent(new CustomEvent('catalogue:work', {
+            detail: { work: f.work ?? null, title: f.year ? `${f.title} (${f.year})` : f.title },
+        })),
+    }, icon('grid', 'icon--sm'), t(f.category === 'serie' ? 'cat.workSerie' : 'cat.workFilm'));
+
+    return el('div', { class: 'fiche' },
+        el('div', { class: 'fiche__side' },
+            poster(f.category, f.title, f.image_hex),
+            download,
+            seedboxButton(f),
+            trailer,
+            allOfWork,
+            ...ficheExtras(f),
+            !f.magnet && el('p', { class: 'field__help', text: t('cat.noLink') })),
+        el('div', { class: 'fiche__main' },
+            el('h3', { class: 'fiche__title', text: f.year ? `${f.title} (${f.year})` : f.title }),
+            f.description && el('p', { class: 'fiche__desc', text: f.description }),
+            f.tags?.length > 0 && el('div', { class: 'fiche__tags' }, f.tags.map((tag) => el('span', { class: 'badge badge--muted', text: tag }))),
+            el('dl', { class: 'kv' }, rows)));
+}

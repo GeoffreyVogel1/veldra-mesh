@@ -1,0 +1,238 @@
+//! Réglages réseau (Réglages > Réseau) : ouverture des ports par la box.
+//!
+//! En mode automatique, le service demande à la box d'ouvrir ses ports par
+//! UPnP. En mode manuel, l'utilisateur les redirige lui-même vers son PC :
+//! les ports sont donc fixes et réglables.
+
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_FICHE_PORT: u16 = 47_812;
+pub const DEFAULT_TORRENT_PORT: u16 = 47_813;
+pub const DEFAULT_DHT_PORT: u16 = 47_814;
+/// Port TCP où les télés du réseau local lisent les vidéos envoyées (DLNA).
+pub const CAST_PORT: u16 = 47_816;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkSettings {
+    /// Vrai : ouverture automatique par UPnP ; faux : redirection manuelle.
+    pub upnp: bool,
+    /// Torrents (TCP).
+    pub torrent_port: u16,
+    /// Échange de fiches avec les autres Veldra (TCP).
+    pub fiche_port: u16,
+    /// Nœud DHT (UDP).
+    pub dht_port: u16,
+    /// Carte réseau du VPN par laquelle tout doit passer ; vide : aucune.
+    /// Si elle disparaît, le service coupe son trafic au lieu de passer par
+    /// la connexion normale.
+    pub vpn_interface: String,
+}
+
+impl Default for NetworkSettings {
+    fn default() -> Self {
+        Self {
+            upnp: true,
+            torrent_port: DEFAULT_TORRENT_PORT,
+            fiche_port: DEFAULT_FICHE_PORT,
+            dht_port: DEFAULT_DHT_PORT,
+            vpn_interface: String::new(),
+        }
+    }
+}
+
+impl NetworkSettings {
+    /// Ports hors de 1024–65535, pris par l'API locale ou en double :
+    /// retour aux valeurs par défaut.
+    pub fn sanitized(mut self) -> Self {
+        let d = Self::default();
+        let ok = |p: u16| p >= 1024 && p != crate::local_api::PORT;
+        if !ok(self.torrent_port) {
+            self.torrent_port = d.torrent_port;
+        }
+        if !ok(self.fiche_port) {
+            self.fiche_port = d.fiche_port;
+        }
+        if !ok(self.dht_port) {
+            self.dht_port = d.dht_port;
+        }
+        self.vpn_interface = self
+            .vpn_interface
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(64)
+            .collect();
+        // Le DHT est en UDP : il peut partager un numéro avec un port TCP.
+        if self.torrent_port == self.fiche_port {
+            self.torrent_port = d.torrent_port;
+            self.fiche_port = d.fiche_port;
+        }
+        self
+    }
+
+    /// Vrai si un port a changé : le service doit redémarrer pour l'appliquer.
+    pub fn ports_differ(&self, other: &Self) -> bool {
+        (self.torrent_port, self.fiche_port, self.dht_port)
+            != (other.torrent_port, other.fiche_port, other.dht_port)
+            || self.vpn_interface != other.vpn_interface
+    }
+}
+
+/// Adresse de la box (passerelle par défaut), lue dans la table de routage.
+#[cfg(target_os = "linux")]
+pub fn default_gateway() -> Option<std::net::Ipv4Addr> {
+    let table = std::fs::read_to_string("/proc/net/route").ok()?;
+    parse_route_table(&table)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn default_gateway() -> Option<std::net::Ipv4Addr> {
+    None
+}
+
+/// `/proc/net/route` : la route de destination 00000000 donne la passerelle,
+/// en hexadécimal petit-boutiste.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_route_table(table: &str) -> Option<std::net::Ipv4Addr> {
+    table.lines().skip(1).find_map(|line| {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.get(1) != Some(&"00000000") {
+            return None;
+        }
+        let raw = u32::from_str_radix(cols.get(2)?, 16).ok()?;
+        let ip = std::net::Ipv4Addr::from(raw.to_le_bytes());
+        (!ip.is_unspecified()).then_some(ip)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lit_la_passerelle() {
+        let table = "Iface\tDestination\tGateway \tFlags\n\
+                     enp3s0\t0001A8C0\t00000000\t0001\n\
+                     enp3s0\t00000000\tFE01A8C0\t0003\n";
+        assert_eq!(
+            parse_route_table(table),
+            Some(std::net::Ipv4Addr::new(192, 168, 1, 254))
+        );
+        assert_eq!(parse_route_table("Iface\n"), None);
+    }
+
+    #[test]
+    fn ports_invalides_corriges() {
+        let n = NetworkSettings {
+            torrent_port: 80,
+            fiche_port: 47_811,
+            dht_port: 50_000,
+            upnp: false,
+            vpn_interface: String::new(),
+        }
+        .sanitized();
+        assert_eq!(
+            (n.torrent_port, n.fiche_port, n.dht_port),
+            (DEFAULT_TORRENT_PORT, DEFAULT_FICHE_PORT, 50_000)
+        );
+        let n = NetworkSettings {
+            torrent_port: 50_001,
+            fiche_port: 50_001,
+            ..Default::default()
+        }
+        .sanitized();
+        assert_ne!(n.torrent_port, n.fiche_port);
+    }
+}
+
+/// Adresse joignable sur Internet : ni locale, ni privée, ni réservée.
+/// Le service refuse d'appeler toute autre adresse reçue du réseau (un pair du
+/// DHT, une source proposée), pour qu'on ne puisse pas lui faire interroger
+/// la box, un autre appareil du réseau local ou le PC lui-même.
+pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => is_public_ipv4(v4),
+        std::net::IpAddr::V6(v6) => is_public_ipv6(v6),
+    }
+}
+
+pub fn is_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(ip.is_unspecified()
+        || ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_multicast()
+        || a == 0
+        // Partagée par les opérateurs (CGNAT), 100.64.0.0/10.
+        || (a == 100 && (64..128).contains(&b))
+        // Protocoles IETF 192.0.0.0/24, tests de performance 198.18.0.0/15.
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 198 && (b == 18 || b == 19))
+        // Réservée pour plus tard, 240.0.0.0/4.
+        || a >= 240)
+}
+
+pub fn is_public_ipv6(ip: std::net::Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_public_ipv4(v4);
+    }
+    let first = ip.segments()[0];
+    !(ip.is_unspecified()
+        || ip.is_loopback()
+        || ip.is_multicast()
+        // Adresses uniques locales fc00::/7 et lien local fe80::/10.
+        || (first & 0xfe00) == 0xfc00
+        || (first & 0xffc0) == 0xfe80
+        // Documentation 2001:db8::/32, ancien site local fec0::/10.
+        || (first == 0x2001 && ip.segments()[1] == 0x0db8)
+        || (first & 0xffc0) == 0xfec0
+        // Traductions NAT64 et 6to4 : elles cachent une adresse IPv4.
+        || first == 0x0064
+        || first == 0x2002)
+}
+
+#[cfg(test)]
+mod public_ip_tests {
+    use super::*;
+
+    #[test]
+    fn adresses_refusees() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.0.10",
+            "169.254.1.1",
+            "0.0.0.0",
+            "100.64.0.1",
+            "255.255.255.255",
+            "224.0.0.1",
+            "198.18.0.1",
+            "240.0.0.1",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:192.168.1.1",
+            "2001:db8::1",
+        ] {
+            assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn adresses_publiques() {
+        for ip in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "100.128.0.1",
+            "2a00:1450::1",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(is_public_ip(ip.parse().unwrap()), "{ip}");
+        }
+    }
+}

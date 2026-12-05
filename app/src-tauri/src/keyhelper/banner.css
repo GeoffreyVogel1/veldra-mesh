@@ -1,0 +1,60 @@
+/* Bandeau de Veldra Mesh posé sur le site du service (TMDB, AcoustID, Twitch). Les couleurs reprennent
+   celles de app/ui/css/tokens.css (ce fichier ne peut pas les charger). */
+#veldra-bandeau {
+    --vb-fond: #161b22;
+    --vb-bord: #2a313c;
+    --vb-texte: #eef3f9;
+    --vb-discret: #aeb9c4;
+    --vb-primaire: #4f7cff;
+    --vb-accent: #00d2b8;
+    --vb-danger: #f04452;
+    --vb-sur-plein: #ffffff;
+    --vb-ombre: rgb(0 0 0 / 45%);
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 2147483647;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: min(760px, calc(100vw - 32px));
+    padding: 12px 16px;
+    border: 1px solid var(--vb-bord);
+    border-radius: 14px;
+    background: var(--vb-fond);
+    color: var(--vb-texte);
+    box-shadow: 0 12px 32px var(--vb-ombre);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#veldra-bandeau[data-etat="trouvee"] { border-color: var(--vb-accent); }
+#veldra-bandeau[data-etat="refusee"] { border-color: var(--vb-danger); }
+#veldra-bandeau .vb-marque { font-weight: 700; color: var(--vb-accent); white-space: nowrap; }
+#veldra-bandeau .vb-texte { flex: 1; color: var(--vb-discret); }
+#veldra-bandeau .vb-bouton {
+    border: 0;
+    border-radius: 10px;
+    padding: 8px 14px;
+    background: var(--vb-primaire);
+    color: var(--vb-sur-plein);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+#veldra-bandeau .vb-bouton:hover { filter: brightness(1.1); }
+#veldra-bandeau .vb-bouton[hidden] { display: none; }
+#veldra-bandeau { flex-wrap: wrap; }
+#veldra-bandeau .vb-champs { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+#veldra-bandeau .vb-champ {
+    flex: 1;
+    min-width: 200px;
+    padding: 7px 10px;
+    border: 1px solid var(--vb-bord);
+    border-radius: 8px;
+    background: var(--vb-fond);
+    color: var(--vb-texte);
+    font: 14px ui-monospace, monospace;
+}
+#veldra-bandeau .vb-champ:focus { outline: none; border-color: var(--vb-primaire); }
+#veldra-bandeau .vb-bouton:disabled { opacity: 0.5; cursor: default; filter: none; }

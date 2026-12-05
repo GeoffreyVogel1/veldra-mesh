@@ -1,0 +1,67 @@
+/* Contenu des applications du bureau (fenêtres de l'accueil). */
+.widget__body { display: grid; gap: var(--space-3); min-width: 0; }
+.widget__hint { color: var(--color-text-muted); font-size: 0.88rem; }
+.widget__meta { color: var(--color-text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.widget__big { font-size: 1.4rem; font-weight: 700; }
+.widget__row { display: flex; gap: var(--space-2); }
+.widget__row .input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
+.widget__list { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.widget__link { color: var(--color-primary); font-size: 0.88rem; text-decoration: none; }
+.widget__link:hover { text-decoration: underline; }
+.widget__figures { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+
+.widget-figure { display: grid; }
+.widget-figure__value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.widget-figure__label { color: var(--color-text-muted); font-size: 0.78rem; }
+
+.sparkline { width: 100%; height: 36px; }
+.sparkline polyline { fill: none; stroke: var(--color-accent); stroke-width: 0.8; vector-effect: non-scaling-stroke; }
+
+.widget-dl { display: grid; gap: var(--space-1); }
+.widget-dl__name {
+    padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: 0.88rem;
+    text-align: start; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.widget-dl__name:hover, .widget-dl__name:focus-visible { color: var(--color-primary); text-decoration: underline; outline: none; }
+
+.widget-net { display: flex; align-items: center; gap: var(--space-3); }
+.widget-net__pulse { position: relative; width: 12px; height: 12px; border-radius: var(--radius-full); background: var(--color-danger); }
+.widget-net__pulse--on { background: var(--color-success); }
+.widget-net__pulse--on::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--color-success);
+    animation: widget-pulse 2s var(--easing) infinite;
+}
+@keyframes widget-pulse { from { transform: scale(1); opacity: 0.6; } to { transform: scale(3); opacity: 0; } }
+
+.widget-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 96px; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-1); scroll-snap-type: x mandatory; }
+.widget-poster { padding: 0; border: 0; background: none; cursor: pointer; scroll-snap-align: start; border-radius: var(--radius-md); transition: transform var(--duration-base) var(--easing); }
+.widget-poster:hover, .widget-poster:focus-visible { transform: translateY(-3px); outline: none; }
+.widget-poster .poster { width: 96px; }
+
+.widget-random { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: start; }
+.widget-random__text { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; }
+.widget-random__text strong { overflow-wrap: anywhere; }
+
+.widget-bars { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.widget-bars__row { display: grid; grid-template-columns: 90px 1fr auto; gap: var(--space-2); align-items: center; font-size: 0.85rem; }
+.widget-bars__track { height: 8px; border-radius: var(--radius-full); background: var(--color-surface-raised); overflow: hidden; }
+.widget-bars__fill { display: block; height: 100%; width: var(--fill, 0%); border-radius: inherit; background: var(--color-primary); transition: width 600ms var(--easing); }
+.widget-bars__fill[data-category="film"] { background: var(--cat-film); }
+.widget-bars__fill[data-category="serie"] { background: var(--cat-serie); }
+.widget-bars__fill[data-category="musique"] { background: var(--cat-musique); }
+.widget-bars__fill[data-category="livre"] { background: var(--cat-livre); }
+.widget-bars__fill[data-category="document"] { background: var(--cat-document); }
+.widget-bars__fill[data-category="logiciel"] { background: var(--cat-logiciel); }
+.widget-bars__fill[data-category="jeu"] { background: var(--cat-jeu); }
+.widget-bars__fill[data-category="image"] { background: var(--cat-image); }
+
+.widget-share { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; font-size: 0.88rem; }
+.widget-share__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.widget-chat { display: grid; font-size: 0.88rem; }
+.widget-chat__text { color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.widget-notes { resize: vertical; min-height: 110px; font-family: inherit; }
+
+.widget-bars__fill[data-category="autre"] { background: var(--cat-autre); }
+

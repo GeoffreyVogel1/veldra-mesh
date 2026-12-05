@@ -1,0 +1,132 @@
+//! Installation d'une version reçue : les nouveaux fichiers remplacent ceux
+//! du dossier d'installation (à côté de `veldrad`). L'ancien fichier est
+//! d'abord renommé (`.ancien`), ce que Windows autorise même pour un
+//! programme en cours d'exécution, puis le nouveau prend sa place.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use veldra_core::release::Package;
+
+use super::store::Store;
+
+const OLD: &str = "ancien";
+const NEW: &str = "nouveau";
+
+/// Dossier d'installation, ou `None` quand ce PC ne doit pas se mettre à
+/// jour seul : version compilée à la main (dossier `target` de cargo), ou
+/// installée par un paquet du système (.deb, .rpm, AppImage) dans un dossier
+/// que l'utilisateur ne peut pas modifier.
+pub fn install_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    let compiled = dir.components().any(|c| c.as_os_str() == "target");
+    (!compiled && writable(&dir)).then_some(dir)
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".veldra-essai-{}", std::process::id()));
+    let ok = fs::File::create(&probe).is_ok();
+    let _ = fs::remove_file(&probe);
+    ok
+}
+
+pub fn install(store: &Store, package: &Package, dir: &Path) -> std::io::Result<()> {
+    // Tout est préparé avant de toucher à quoi que ce soit.
+    for f in &package.files {
+        let source = store
+            .file(&f.sha256)
+            .ok_or_else(|| std::io::Error::other(format!("{} manquant", f.name)))?;
+        let staged = with_suffix(&dir.join(&f.name), NEW);
+        fs::copy(source, &staged)?;
+        make_executable(&staged)?;
+    }
+    let mut done: Vec<PathBuf> = Vec::new();
+    for f in &package.files {
+        let target = dir.join(&f.name);
+        if let Err(e) = swap(&target) {
+            for t in done.iter().rev() {
+                let _ = restore(t);
+            }
+            return Err(e);
+        }
+        done.push(target);
+    }
+    Ok(())
+}
+
+fn swap(target: &Path) -> std::io::Result<()> {
+    let old = with_suffix(target, OLD);
+    let _ = fs::remove_file(&old);
+    if target.exists() {
+        fs::rename(target, &old)?;
+    }
+    fs::rename(with_suffix(target, NEW), target)
+}
+
+fn restore(target: &Path) -> std::io::Result<()> {
+    let old = with_suffix(target, OLD);
+    if old.exists() {
+        let _ = fs::remove_file(target);
+        fs::rename(old, target)?;
+    }
+    Ok(())
+}
+
+/// Au démarrage : les fichiers laissés par la mise à jour précédente.
+pub fn cleanup(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(&format!(".{OLD}")) || name.ends_with(&format!(".{NEW}")) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{suffix}"));
+    path.with_file_name(name)
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+}
+
+#[cfg(not(unix))]
+fn make_executable(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veldra_core::release::ReleaseFile;
+
+    #[test]
+    fn remplace_les_fichiers() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(data.path().to_path_buf());
+        let sha = veldra_core::release::sha256_hex(b"nouveau");
+        store.receive(&sha, 7, &b"nouveau"[..]).unwrap();
+        fs::write(dir.path().join("veldrad"), b"ancien").unwrap();
+        let package = Package {
+            platform: "test".into(),
+            files: vec![ReleaseFile {
+                name: "veldrad".into(),
+                sha256: sha,
+                size: 7,
+            }],
+        };
+        install(&store, &package, dir.path()).unwrap();
+        assert_eq!(fs::read(dir.path().join("veldrad")).unwrap(), b"nouveau");
+        cleanup(dir.path());
+        assert!(!dir.path().join("veldrad.ancien").exists());
+    }
+}

@@ -1,0 +1,23 @@
+/* Outils torrent et guide du partage légal (applications du bureau). */
+.tool { display: grid; gap: var(--space-3); align-content: start; }
+.tool-out { display: grid; gap: var(--space-2); }
+.tool-out:empty { display: none; }
+.tool-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-width: 0; font-size: 0.85rem; }
+.tool-row__label { flex: none; color: var(--color-text-muted); max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row__value { min-width: 0; text-align: end; overflow-wrap: anywhere; }
+.tool-list { margin: 0; padding: 0; list-style: none; font-size: 0.78rem; }
+.tool-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.tool-file-label { position: relative; justify-self: start; cursor: pointer; }
+.tool-file-label:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.tool-ok { margin: 0; color: var(--color-success); font-weight: 600; }
+.tool-title { margin: 0; font-size: 0.95rem; }
+.tool-grid { display: grid; grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 96px; gap: var(--space-2); }
+.tool-result { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+
+.legal { display: grid; gap: var(--space-3); align-content: start; }
+.legal .cal-seg { justify-self: start; }
+.legal__list { display: grid; gap: var(--space-1); margin: 0; }
+.legal__list dt { margin-top: var(--space-2); font-weight: 600; }
+.legal__list dd { margin: 0; font-size: 0.85rem; color: var(--color-text-muted); }
+.legal__rules { display: grid; gap: var(--space-2); margin: 0; padding-inline-start: var(--space-5); font-size: 0.88rem; }
+.legal__note { padding: var(--space-3); border-inline-start: 3px solid var(--color-warning); border-radius: var(--radius-sm); font-size: 0.85rem; background: var(--color-surface); }

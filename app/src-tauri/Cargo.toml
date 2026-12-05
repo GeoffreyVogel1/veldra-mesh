@@ -1,0 +1,25 @@
+[package]
+name = "veldra"
+description = "Client graphique de Veldra Mesh."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+veldra-core = { workspace = true, features = ["keychain"] }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+# Trousseau du système : Secret Service (sans libdbus) sous Linux,
+# Gestionnaire d'identification sous Windows.
+
+# Uniquement pour les boutons « Tester la clé » des réglages.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form"] }
+zeroize = "1"
+hex = "0.4"
+base64 = "0.22"
+rusqlite = { version = "0.32", features = ["bundled"] }

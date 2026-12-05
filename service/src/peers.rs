@@ -1,0 +1,435 @@
+//! Échange de fiches entre utilisateurs de Veldra Mesh.
+//!
+//! Chaque service ouvre un petit serveur public, en lecture seule, qui donne
+//! ses fiches transmissibles (Archive.org, partages, fiches reçues ; jamais
+//! celles des sources personnelles). Le nœud DHT annonce ce port au point de
+//! rendez-vous du jour ; on y trouve les autres et on leur demande leurs
+//! fiches récentes. Toute fiche reçue est vérifiée (signature) avant d'entrer
+//! au catalogue, avec l'origine « pair ». Les sources que chacun propose
+//! passent par le même chemin (voir `proposals`).
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tiny_http::{Header, Response, Server};
+use veldra_core::complement::Complement;
+use veldra_core::fiche::Fiche;
+use veldra_core::settings::Settings;
+
+use crate::catalogue::{source_key, Catalogue};
+use crate::messaging::Messaging;
+use crate::proposals::Proposals;
+
+pub const ORIGIN: &str = "pair";
+const PAGE: u32 = 40;
+/// Pages de 40 fiches prises à chaque relevé et par pair : de quoi
+/// recevoir un gros catalogue d’un coup plutôt que par tranches de 400.
+const MAX_PAGES: u32 = 250;
+const MAX_PEERS: usize = 50;
+const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
+const PULL_EVERY: Duration = Duration::from_secs(10 * 60);
+const FIRST_PULL_AFTER: Duration = Duration::from_secs(90);
+
+/// Dernière requête reçue d'Internet sur le serveur de fiches (secondes).
+static LAST_INBOUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const INBOUND_FRESH: u64 = 30 * 60;
+
+/// Vrai si un pair d'Internet a joint ce PC depuis moins de 30 minutes :
+/// preuve directe que les ports sont ouverts.
+pub fn inbound_recently() -> bool {
+    let last = LAST_INBOUND.load(std::sync::atomic::Ordering::Relaxed);
+    last > 0 && crate::import::text::now().saturating_sub(last) < INBOUND_FRESH
+}
+
+fn note_inbound(from: Option<&std::net::SocketAddr>) {
+    if let Some(std::net::SocketAddr::V4(a)) = from {
+        if veldra_core::network::is_public_ipv4(*a.ip()) {
+            LAST_INBOUND.store(
+                crate::import::text::now(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
+}
+
+/// Heure (secondes) du prochain relevé des catalogues des pairs.
+static NEXT_PULL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn next_pull() -> u64 {
+    NEXT_PULL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn plan_pull(after: Duration) {
+    NEXT_PULL.store(
+        crate::import::text::now() + after.as_secs(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Autres services Veldra vus au rendez-vous (rempli par le nœud DHT).
+pub type PeerList = Arc<RwLock<Vec<SocketAddrV4>>>;
+
+#[derive(Serialize, Deserialize)]
+struct Page {
+    fiches: Vec<Fiche>,
+    /// Curseur à redemander pour la suite.
+    next: i64,
+    more: bool,
+}
+
+/// Page de compléments TMDB (voir `veldra_core::complement`).
+#[derive(Serialize, Deserialize)]
+struct ComplementPage {
+    complements: Vec<Complement>,
+    next: i64,
+    more: bool,
+}
+
+/// Démarre le serveur de fiches et la récupération chez les pairs.
+#[allow(clippy::too_many_arguments)]
+pub fn start(
+    port: u16,
+    rt: tokio::runtime::Handle,
+    catalogue: Arc<Mutex<Catalogue>>,
+    settings: Arc<RwLock<Settings>>,
+    peers: PeerList,
+    proposals: Arc<Proposals>,
+    messaging: Arc<Messaging>,
+    updater: Arc<crate::update::Updater>,
+    creator_mail: Arc<crate::creator_mail::CreatorMail>,
+    boutique: Arc<crate::boutique::Boutique>,
+) {
+    match Server::http((Ipv4Addr::UNSPECIFIED, port)) {
+        Ok(server) => {
+            let (c, s, p) = (catalogue.clone(), settings.clone(), proposals.clone());
+            let b = boutique.clone();
+            let _ = std::thread::Builder::new()
+                .name("fiches-publiques".into())
+                .spawn(move || serve(server, c, s, p, messaging, updater, creator_mail, b));
+        }
+        Err(e) => eprintln!("serveur de fiches impossible sur le port {port} : {e}"),
+    }
+    rt.spawn(pull_loop(catalogue, settings, peers, proposals, boutique));
+}
+
+fn enabled(settings: &RwLock<Settings>) -> bool {
+    settings.read().map(|s| s.sources.peers).unwrap_or(false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn serve(
+    server: Server,
+    catalogue: Arc<Mutex<Catalogue>>,
+    settings: Arc<RwLock<Settings>>,
+    proposals: Arc<Proposals>,
+    messaging: Arc<Messaging>,
+    updater: Arc<crate::update::Updater>,
+    creator_mail: Arc<crate::creator_mail::CreatorMail>,
+    boutique: Arc<crate::boutique::Boutique>,
+) {
+    let json = Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
+    // Un relais se signale (anonymement) pour figurer dans le Maillage des autres.
+    let relay = crate::relais::active()
+        .then(|| crate::relais_vus::own_id(messaging.node_hex()))
+        .and_then(|id| Header::from_bytes(crate::relais_vus::HEADER, id).ok());
+    for request in server.incoming_requests() {
+        note_inbound(request.remote_addr());
+        let Some(request) = crate::update::public::handle(&updater, request) else {
+            continue;
+        };
+        let Some(request) = crate::creator_mail::handle(&creator_mail, request) else {
+            continue;
+        };
+        let Some(request) = crate::boutique::public::handle(&boutique, request, enabled(&settings))
+        else {
+            continue;
+        };
+        let Some(mut request) = crate::home::public::handle(request, enabled(&settings)) else {
+            continue;
+        };
+        if let Some(response) = crate::messaging::public::handle(&messaging, &mut request) {
+            let _ = request.respond(response);
+            continue;
+        }
+        if request.url() == "/v1/sources" && enabled(&settings) {
+            let mine = settings
+                .read()
+                .map(|s| proposals.mine(&s))
+                .unwrap_or_default();
+            let body = serde_json::to_string(&mine).unwrap_or_default();
+            let _ = request.respond(Response::from_string(body).with_header(json.clone()));
+            continue;
+        }
+        let complements_since = request
+            .url()
+            .strip_prefix("/v1/complements?apres=")
+            .and_then(|v| v.parse::<i64>().ok());
+        if let Some(since) = complements_since.filter(|_| enabled(&settings)) {
+            let list = catalogue
+                .lock()
+                .ok()
+                .and_then(|c| c.complements_since(since, PAGE + 1).ok())
+                .unwrap_or_default();
+            let more = list.len() > PAGE as usize;
+            let list: Vec<(i64, Complement)> = list.into_iter().take(PAGE as usize).collect();
+            let page = ComplementPage {
+                next: list.last().map(|(row, _)| *row).unwrap_or(since),
+                complements: list.into_iter().map(|(_, c)| c).collect(),
+                more,
+            };
+            let body = serde_json::to_string(&page).unwrap_or_default();
+            let _ = request.respond(Response::from_string(body).with_header(json.clone()));
+            continue;
+        }
+        let since = request
+            .url()
+            .strip_prefix("/v1/fiches?apres=")
+            .and_then(|v| v.parse::<i64>().ok());
+        let response = match since {
+            Some(since) if enabled(&settings) => {
+                let fiches = catalogue
+                    .lock()
+                    .ok()
+                    .and_then(|c| c.since(since, PAGE + 1).ok())
+                    .unwrap_or_default();
+                let more = fiches.len() > PAGE as usize;
+                let fiches: Vec<(i64, Fiche)> = fiches.into_iter().take(PAGE as usize).collect();
+                let next = fiches.last().map(|(row, _)| *row).unwrap_or(since);
+                let page = Page {
+                    fiches: fiches.into_iter().map(|(_, f)| f).collect(),
+                    next,
+                    more,
+                };
+                let mut response =
+                    Response::from_string(serde_json::to_string(&page).unwrap_or_default())
+                        .with_header(json.clone());
+                if let Some(h) = &relay {
+                    response.add_header(h.clone());
+                }
+                response
+            }
+            _ => Response::from_string("{}")
+                .with_status_code(404)
+                .with_header(json.clone()),
+        };
+        let _ = request.respond(response);
+    }
+}
+
+async fn pull_loop(
+    catalogue: Arc<Mutex<Catalogue>>,
+    settings: Arc<RwLock<Settings>>,
+    peers: PeerList,
+    proposals: Arc<Proposals>,
+    boutique: Arc<crate::boutique::Boutique>,
+) {
+    let Ok(client) = crate::safe_http::peer_client(Duration::from_secs(20), Duration::from_secs(5))
+    else {
+        return;
+    };
+    // Dernière date reçue de chaque pair, pour ne demander que la suite.
+    let mut seen: HashMap<SocketAddrV4, (i64, i64)> = HashMap::new();
+    plan_pull(FIRST_PULL_AFTER);
+    tokio::time::sleep(FIRST_PULL_AFTER).await;
+    loop {
+        if enabled(&settings) {
+            let list = usable(&peers);
+            let mut tasks = tokio::task::JoinSet::new();
+            for peer in list.into_iter().take(MAX_PEERS) {
+                let (since, since_c) = seen.get(&peer).copied().unwrap_or((0, 0));
+                let (client, catalogue) = (client.clone(), catalogue.clone());
+                let (proposals, boutique) = (proposals.clone(), boutique.clone());
+                tasks.spawn(async move {
+                    let last = pull(&client, &catalogue, peer, since).await;
+                    // Les compléments après les fiches qu'ils complètent.
+                    let last_c = pull_complements(&client, &catalogue, peer, since_c).await;
+                    if let Ok(list) =
+                        fetch_json(&client, &format!("http://{peer}/v1/sources")).await
+                    {
+                        proposals.receive(list);
+                    }
+                    boutique.pull_peer(&client, peer).await;
+                    crate::home::public::pull(&client, peer).await;
+                    (peer, (last, last_c))
+                });
+            }
+            while let Some(Ok((peer, last))) = tasks.join_next().await {
+                seen.insert(peer, last);
+            }
+            trim(&catalogue, &settings);
+            boutique.after_pull();
+        }
+        plan_pull(PULL_EVERY);
+        tokio::time::sleep(PULL_EVERY).await;
+    }
+}
+
+/// Pairs qu'on peut joindre : adresses publiques ou du réseau local.
+pub fn usable(peers: &PeerList) -> Vec<SocketAddrV4> {
+    peers
+        .read()
+        .map(|p| p.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| {
+            veldra_core::network::is_public_ipv4(*p.ip()) || crate::lan::is_lan_peer(*p.ip())
+        })
+        .collect()
+}
+
+/// Garde les fiches de pairs dans la place réservée par l'utilisateur.
+fn trim(catalogue: &Mutex<Catalogue>, settings: &RwLock<Settings>) {
+    let Ok(limit_mb) = settings.read().map(|s| s.cache_limit_mb) else {
+        return;
+    };
+    if let Ok(cat) = catalogue.lock() {
+        let _ = cat.trim_peer_cache(u64::from(limit_mb) * 1024 * 1024);
+    }
+}
+
+/// Récupère les compléments TMDB d'un pair (vérifiés, bornés, seulement
+/// pour des fiches connues) et renvoie le curseur où reprendre.
+async fn pull_complements(
+    client: &reqwest::Client,
+    catalogue: &Mutex<Catalogue>,
+    peer: SocketAddrV4,
+    mut since: i64,
+) -> i64 {
+    for _ in 0..MAX_PAGES {
+        let url = format!("http://{peer}/v1/complements?apres={since}");
+        // Un pair d'une version plus ancienne répond 404 : rien à faire.
+        let Ok(page) = fetch_json::<ComplementPage>(client, &url).await else {
+            break;
+        };
+        since = since.max(page.next);
+        let Ok(cat) = catalogue.lock() else {
+            return since;
+        };
+        for c in &page.complements {
+            let _ = cat.insert_complement(c);
+        }
+        drop(cat);
+        if !page.more || page.complements.is_empty() {
+            break;
+        }
+    }
+    since
+}
+
+/// Récupère les fiches d'un pair et renvoie le curseur où reprendre.
+async fn pull(
+    client: &reqwest::Client,
+    catalogue: &Mutex<Catalogue>,
+    peer: SocketAddrV4,
+    mut since: i64,
+) -> i64 {
+    for _ in 0..MAX_PAGES {
+        let url = format!("http://{peer}/v1/fiches?apres={since}");
+        let Ok((page, relay)) = fetch_page(client, &url).await else {
+            break;
+        };
+        if let Some(id) = relay {
+            crate::relais_vus::seen(&id, crate::import::text::now());
+        }
+        since = since.max(page.next);
+        for fiche in &page.fiches {
+            let Ok(cat) = catalogue.lock() else {
+                return since;
+            };
+            let known = source_key(fiche).is_some_and(|k| cat.has_source(&k).unwrap_or(true))
+                || cat.contains(&fiche.id()).unwrap_or(true);
+            if !known {
+                // `insert` vérifie la signature et rejette toute fiche invalide.
+                if cat.insert(fiche, ORIGIN).is_ok() {
+                    crate::arrivals::new_fiche();
+                }
+            }
+        }
+        if !page.more || page.fiches.is_empty() {
+            break;
+        }
+    }
+    since
+}
+
+/// Une page de fiches, avec l'identifiant de relais du pair s'il en est un.
+async fn fetch_page(client: &reqwest::Client, url: &str) -> anyhow::Result<(Page, Option<String>)> {
+    let mut resp = client.get(url).send().await?.error_for_status()?;
+    let relay = resp
+        .headers()
+        .get(crate::relais_vus::HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let mut raw = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        raw.extend_from_slice(&chunk);
+        anyhow::ensure!(raw.len() <= MAX_PAGE_BYTES, "page trop lourde");
+    }
+    Ok((serde_json::from_slice(&raw)?, relay))
+}
+
+async fn fetch_json<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+) -> anyhow::Result<T> {
+    let mut resp = client.get(url).send().await?.error_for_status()?;
+    let mut raw = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        raw.extend_from_slice(&chunk);
+        anyhow::ensure!(raw.len() <= MAX_PAGE_BYTES, "page trop lourde");
+    }
+    Ok(serde_json::from_slice(&raw)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_pair_recoit_les_fiches_d_un_autre() {
+        let a = Arc::new(Mutex::new(Catalogue::in_memory().unwrap()));
+        crate::testdata::seed(&a.lock().unwrap()).unwrap();
+        let b = Mutex::new(Catalogue::in_memory().unwrap());
+
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = match server.server_addr() {
+            tiny_http::ListenAddr::IP(std::net::SocketAddr::V4(v4)) => v4,
+            _ => unreachable!(),
+        };
+        let settings = Arc::new(RwLock::new(Settings::default()));
+        let a2 = a.clone();
+        let proposals = Arc::new(Proposals::new(veldra_core::Identity::generate()));
+        let messaging = Messaging::in_memory();
+        let updater = crate::update::Updater::in_dir(tempfile::tempdir().unwrap().keep());
+        let mail = crate::creator_mail::CreatorMail::in_memory();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let boutique = crate::boutique::Boutique::new(
+            tempfile::tempdir().unwrap().keep(),
+            veldra_core::Identity::generate(),
+            PeerList::default(),
+            settings.clone(),
+            None,
+            rt.handle().clone(),
+        );
+        std::thread::spawn(move || {
+            serve(
+                server, a2, settings, proposals, messaging, updater, mail, boutique,
+            )
+        });
+
+        let client = reqwest::Client::new();
+        let last = rt.block_on(pull(&client, &b, addr, 0));
+        assert!(last > 0);
+        let n = |c: &Catalogue| c.since(0, 1000).unwrap().len();
+        assert_eq!(n(&b.lock().unwrap()), n(&a.lock().unwrap()));
+        // Deuxième passage : rien de nouveau, rien en double.
+        assert_eq!(rt.block_on(pull(&client, &b, addr, last)), last);
+        assert_eq!(n(&b.lock().unwrap()), n(&a.lock().unwrap()));
+    }
+}

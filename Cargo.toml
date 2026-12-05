@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/veldra-core", "app/src-tauri", "service"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+
+[workspace.dependencies]
+veldra-core = { path = "crates/veldra-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+# librqbit 9.1 force un socket IPv6 pour les trackers UDP ; ce correctif
+# retombe sur IPv4 quand IPv6 est désactivé (voir vendor/README.md).
+[patch.crates-io]
+librqbit-tracker-comms = { path = "vendor/librqbit-tracker-comms" }

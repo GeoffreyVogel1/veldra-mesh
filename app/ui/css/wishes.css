@@ -1,0 +1,20 @@
+/* Catalogue › Demandes, et ajouts à la fiche (suivre, déjà possédé). */
+.wish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-3); }
+.wish { position: relative; display: flex; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.wish--available { border-color: color-mix(in srgb, var(--color-success) 50%, var(--color-border)); }
+.wish__cover { width: 84px; aspect-ratio: 2 / 3; }
+.wish__body { display: grid; align-content: start; gap: var(--space-1); flex: 1; min-width: 0; }
+.wish__title { padding-inline-end: var(--space-8); overflow-wrap: anywhere; }
+.wish__meta, .wish__by { font-size: 0.8rem; color: var(--color-text-muted); }
+.wish__by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wish__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+.wish__ribbon { position: absolute; top: var(--space-2); right: var(--space-2); }
+
+.wish-found { display: grid; gap: var(--space-2); max-height: 55vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.wish-found__item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.wish-found__cover { width: 46px; aspect-ratio: 2 / 3; }
+.wish-found__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.wish-found__overview { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.fiche__owned { display: grid; gap: var(--space-1); font-size: 0.85rem; }
+.fiche__owned-list { margin: 0; padding-inline-start: var(--space-4); overflow-wrap: anywhere; }

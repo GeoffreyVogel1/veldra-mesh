@@ -1,0 +1,374 @@
+//! Relais vers l'API locale du service : catalogue, téléchargements et
+//! réglages. Le service refait toutes les validations ; ici on vérifie
+//! seulement la forme des identifiants avant de les mettre dans une URL.
+
+use serde_json::{json, Value};
+use veldra_core::local_api;
+
+use crate::commands::{blocking, CommandResult};
+
+/// Message reconnu par l'interface, qui réessaie seule quelques secondes après.
+pub(crate) const SERVICE_DOWN: &str = "Le service Veldra redémarre…";
+/// Import ou suppression d'un tunnel WireGuard : sous Windows, le temps
+/// d'accepter la demande d'autorisation administrateur.
+const WIREGUARD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+pub(crate) async fn service(
+    method: &'static str,
+    path: String,
+    body: Option<Value>,
+) -> CommandResult<Value> {
+    service_timeout(method, path, body, local_api::DEFAULT_TIMEOUT).await
+}
+
+/// Comme `service`, pour une demande qui peut être longue (publication).
+pub(crate) async fn service_timeout(
+    method: &'static str,
+    path: String,
+    body: Option<Value>,
+    timeout: std::time::Duration,
+) -> CommandResult<Value> {
+    blocking(move || {
+        let bytes = body.map(|b| b.to_string().into_bytes());
+        let raw = match local_api::request_with_timeout(method, &path, bytes.as_deref(), timeout) {
+            Ok((_, raw)) => raw,
+            // Service arrêté : relancé tout de suite, l'interface réessaie.
+            Err(local_api::ClientError::Unreachable) => {
+                crate::service::ensure_running();
+                return Err(SERVICE_DOWN.to_owned());
+            }
+            // Service en train de démarrer : l'interface patiente, sans le relancer.
+            Err(local_api::ClientError::Refused(m)) if m == local_api::STARTING => {
+                return Err(SERVICE_DOWN.to_owned());
+            }
+            // Service débordé (gros import) : l'interface réessaie, sans relance.
+            Err(local_api::ClientError::Busy) => return Err(SERVICE_DOWN.to_owned()),
+            Err(e) => return Err(e.to_string()),
+        };
+        serde_json::from_slice(&raw).map_err(|_| "Réponse inattendue du service.".to_owned())
+    })
+    .await
+}
+
+fn is_hex(value: &str, len: usize) -> bool {
+    value.len() == len && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Service arrêté : le catalogue est lu directement sur le disque.
+#[tauri::command]
+pub async fn catalogue_search(query: Value) -> CommandResult<Value> {
+    match service("POST", "/v1/catalogue/search".into(), Some(query.clone())).await {
+        Err(e) if e == SERVICE_DOWN => {
+            blocking(move || crate::offline_catalogue::search(&query)).await
+        }
+        other => other,
+    }
+}
+
+/// Fiche du catalogue d'un téléchargement (d'après l'empreinte du torrent).
+#[tauri::command]
+pub async fn catalogue_torrent(hash: String) -> CommandResult<Value> {
+    if !is_hex(&hash, 40) {
+        return Err("Aucune fiche pour ce téléchargement.".into());
+    }
+    service("GET", format!("/v1/catalogue/torrent/{hash}"), None).await
+}
+
+#[tauri::command]
+pub async fn catalogue_fiche(id: String) -> CommandResult<Value> {
+    if !is_hex(&id, 32) {
+        return Err("Fiche introuvable.".into());
+    }
+    service("GET", format!("/v1/catalogue/fiche/{id}"), None).await
+}
+
+/// Ouvre la bande-annonce d'une fiche dans le lecteur de Veldra Mesh. Seules les pages
+/// de YouTube sont ouvertes, quelle que soit la réponse du service.
+#[tauri::command]
+pub async fn trailer_open(id: String, lang: String) -> CommandResult<()> {
+    if !is_hex(&id, 32) {
+        return Err("Fiche introuvable.".into());
+    }
+    let lang = if lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_lowercase()) {
+        lang
+    } else {
+        "fr".into()
+    };
+    let reply = service(
+        "GET",
+        format!("/v1/catalogue/bande-annonce/{id}?langue={lang}"),
+        None,
+    )
+    .await?;
+    let url = reply["url"].as_str().unwrap_or_default().to_owned();
+    crate::trailer::open(&url)
+}
+
+#[tauri::command]
+pub async fn catalogue_image(id: String) -> CommandResult<Value> {
+    if !is_hex(&id, 32) {
+        return Ok(json!({ "image_hex": null }));
+    }
+    match service("GET", format!("/v1/catalogue/image/{id}"), None).await {
+        Err(e) if e == SERVICE_DOWN => blocking(move || crate::offline_catalogue::image(&id)).await,
+        other => other,
+    }
+}
+
+/// État des sources : nombre de fiches par origine et dernier import.
+#[tauri::command]
+pub async fn catalogue_sources() -> CommandResult<Value> {
+    service("GET", "/v1/catalogue/sources".into(), None).await
+}
+
+/// Relit maintenant toutes les sources actives, ou seulement `source`.
+#[tauri::command]
+pub async fn catalogue_import(source: Option<String>) -> CommandResult<Value> {
+    let body = source.map(|id| serde_json::json!({ "source": id }));
+    service("POST", "/v1/catalogue/import".into(), body).await
+}
+
+/// Sources proposées par les autres utilisateurs.
+#[tauri::command]
+pub async fn catalogue_proposals() -> CommandResult<Value> {
+    service("GET", "/v1/catalogue/proposals".into(), None).await
+}
+
+/// Relance une source d'infos (`tmdb`, `igdb`…), ou toutes sans `source`.
+#[tauri::command]
+pub async fn catalogue_enrich(source: Option<String>) -> CommandResult<Value> {
+    service(
+        "POST",
+        "/v1/catalogue/enrich".into(),
+        Some(json!({ "source": source })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn shares_list() -> CommandResult<Value> {
+    service("GET", "/v1/shares".into(), None).await
+}
+
+/// Les .torrent existants qui correspondent à un dossier.
+#[tauri::command]
+pub async fn shares_torrents(path: String) -> CommandResult<Value> {
+    service(
+        "POST",
+        "/v1/shares/torrents".into(),
+        Some(json!({ "path": path })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn torrents_list() -> CommandResult<Value> {
+    service("GET", "/v1/torrents".into(), None).await
+}
+
+/// Port, place disque et file d'attente du moteur torrent.
+#[tauri::command]
+pub async fn torrents_health() -> CommandResult<Value> {
+    service("GET", "/v1/torrents/etat".into(), None).await
+}
+
+#[tauri::command]
+pub async fn torrent_add(magnet: String) -> CommandResult<Value> {
+    service(
+        "POST",
+        "/v1/torrents".into(),
+        Some(json!({ "magnet": magnet })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn torrent_action(id: String, action: String) -> CommandResult<Value> {
+    const ACTIONS: [&str; 4] = ["pause", "reprendre", "supprimer", "supprimer-fichiers"];
+    if !is_hex(&id, 40) || !ACTIONS.contains(&action.as_str()) {
+        return Err("Action impossible.".into());
+    }
+    service("POST", format!("/v1/torrents/{id}/{action}"), None).await
+}
+
+#[tauri::command]
+pub async fn settings_get() -> CommandResult<Value> {
+    service("GET", "/v1/settings".into(), None).await
+}
+
+/// VPN : carte choisie, état (aucun, actif, coupé) et cartes de ce PC.
+#[tauri::command]
+pub async fn vpn_status() -> CommandResult<Value> {
+    service("GET", "/v1/vpn".into(), None).await
+}
+
+/// Importe le fichier WireGuard (.conf) d'un fournisseur de VPN.
+#[tauri::command]
+pub async fn vpn_wireguard_import(path: String) -> CommandResult<Value> {
+    service_timeout(
+        "POST",
+        "/v1/vpn/wireguard".into(),
+        Some(serde_json::json!({ "path": path })),
+        WIREGUARD_TIMEOUT,
+    )
+    .await
+}
+
+/// Supprime un tunnel importé (nom « vwg-… » seulement).
+#[tauri::command]
+pub async fn vpn_wireguard_remove(name: String) -> CommandResult<Value> {
+    let valid = name.starts_with("vwg-")
+        && name.len() <= 15
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !valid {
+        return Err("Tunnel introuvable.".into());
+    }
+    service_timeout(
+        "DELETE",
+        format!("/v1/vpn/wireguard/{name}"),
+        None,
+        WIREGUARD_TIMEOUT,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn settings_put(settings: Value) -> CommandResult<Value> {
+    service("PUT", "/v1/settings".into(), Some(settings)).await
+}
+
+/// Redémarre le service (nouveaux ports) : il est relancé par le démarrage
+/// automatique, ou par le client s'il ne répond plus.
+#[tauri::command]
+pub async fn service_restart() -> CommandResult<Value> {
+    let reply = service("POST", "/v1/restart".into(), None).await?;
+    blocking(|| {
+        // systemd relance le service après 5 s ; sinon (Windows), on le relance.
+        std::thread::sleep(std::time::Duration::from_secs(7));
+        if veldra_core::local_api::fetch_status().is_err() {
+            if let Ok(mut child) = crate::service::spawn("start") {
+                std::thread::spawn(move || child.wait());
+            }
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(reply)
+}
+
+/// État des mises à jour, avec le numéro de version de cette fenêtre.
+#[tauri::command]
+pub async fn maj_status() -> CommandResult<Value> {
+    let mut status = service("GET", "/v1/maj".into(), None).await?;
+    status["app_build"] = json!(veldra_core::release::current_build());
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn maj_check() -> CommandResult<Value> {
+    service("POST", "/v1/maj/verifier".into(), None).await
+}
+
+#[tauri::command]
+pub async fn maj_set_creator(key: String) -> CommandResult<Value> {
+    service(
+        "PUT",
+        "/v1/maj/createur".into(),
+        Some(json!({ "cle": key })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn maj_forget_creator() -> CommandResult<Value> {
+    service("DELETE", "/v1/maj/createur".into(), None).await
+}
+
+/// Nouveautés de la version en cours (brouillon du créateur).
+#[tauri::command]
+pub async fn maj_notes_get() -> CommandResult<Value> {
+    service("GET", "/v1/maj/nouveautes".into(), None).await
+}
+
+#[tauri::command]
+pub async fn maj_notes_set(notes: String) -> CommandResult<Value> {
+    service(
+        "PUT",
+        "/v1/maj/nouveautes".into(),
+        Some(json!({ "notes": notes })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn maj_publish() -> CommandResult<Value> {
+    service("POST", "/v1/maj/publier".into(), None).await
+}
+
+/// Relance la fenêtre sur ses fichiers mis à jour.
+#[tauri::command]
+pub fn app_restart(app: tauri::AppHandle) {
+    app.restart();
+}
+
+/// Onglet Scan : sources d'infos en direct et chiffres du catalogue.
+#[tauri::command]
+pub async fn scan_status() -> CommandResult<Value> {
+    service("GET", "/v1/scan".into(), None).await
+}
+
+/// Calendrier : événements et sorties d'un mois.
+#[tauri::command]
+pub async fn calendar_month(
+    month: String,
+    sources: String,
+    country: String,
+    language: String,
+) -> CommandResult<Value> {
+    // Seuls lettres, chiffres, tirets et virgules passent dans l'adresse.
+    let safe = |v: &str| -> String {
+        v.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == ',')
+            .take(64)
+            .collect()
+    };
+    let path = format!(
+        "/v1/calendrier?mois={}&sources={}&pays={}&langue={}",
+        safe(&month),
+        safe(&sources),
+        safe(&country),
+        safe(&language)
+    );
+    service("GET", path, None).await
+}
+
+#[tauri::command]
+pub async fn calendar_save(event: Value) -> CommandResult<Value> {
+    service("POST", "/v1/calendrier/evenements".into(), Some(event)).await
+}
+
+#[tauri::command]
+pub async fn calendar_delete(id: String) -> CommandResult<Value> {
+    if !id.chars().all(|c| c.is_ascii_hexdigit()) || id.is_empty() || id.len() > 40 {
+        return Err("Événement inconnu.".into());
+    }
+    service("DELETE", format!("/v1/calendrier/evenements/{id}"), None).await
+}
+
+/// Outil « Créer un torrent » : état de la création en cours.
+#[tauri::command]
+pub async fn maker_status() -> CommandResult<Value> {
+    service("GET", "/v1/outils/torrent".into(), None).await
+}
+
+#[tauri::command]
+pub async fn maker_start(path: String, trackers: Vec<String>) -> CommandResult<Value> {
+    service(
+        "POST",
+        "/v1/outils/torrent".into(),
+        Some(json!({ "path": path, "trackers": trackers })),
+    )
+    .await
+}
