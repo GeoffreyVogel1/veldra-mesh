@@ -2,15 +2,21 @@
   "$schema": "https://schema.tauri.app/config/2",
   "mainBinaryName": "veldra",
   "bundle": {
-    "externalBin": ["binaries/veldrad"],
+    "externalBin": [
+      "binaries/veldrad"
+    ],
     "category": "Utility",
     "shortDescription": "Partage de fichiers de pair à pair, sans serveur.",
     "longDescription": "Veldra Mesh : catalogue, téléchargements et messagerie de pair à pair, sans serveur central.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["French", "English"],
-        "displayLanguageSelector": false
+        "languages": [
+          "French",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   }
