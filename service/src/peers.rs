@@ -30,6 +30,12 @@ const PAGE: u32 = 40;
 const MAX_PAGES: u32 = 250;
 const MAX_PEERS: usize = 50;
 const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
+/// Fils qui répondent en parallèle sur le serveur public. tiny_http n'a pas
+/// de délai d'écriture : un pair qui cesse de lire (fenêtre TCP fermée)
+/// bloque pour toujours le fil qui lui répond. Avec un seul fil, tout le
+/// serveur se figeait : plus de présences échangées, donc plus personne dans
+/// le Maillage ni dans le chat, alors que le DHT voyait toujours les pairs.
+const SERVER_WORKERS: usize = 16;
 const PULL_EVERY: Duration = Duration::from_secs(10 * 60);
 const FIRST_PULL_AFTER: Duration = Duration::from_secs(90);
 
@@ -104,11 +110,24 @@ pub fn start(
 ) {
     match Server::http((Ipv4Addr::UNSPECIFIED, port)) {
         Ok(server) => {
-            let (c, s, p) = (catalogue.clone(), settings.clone(), proposals.clone());
-            let b = boutique.clone();
-            let _ = std::thread::Builder::new()
-                .name("fiches-publiques".into())
-                .spawn(move || serve(server, c, s, p, messaging, updater, creator_mail, b));
+            let server = Arc::new(server);
+            for i in 0..SERVER_WORKERS {
+                let (server, c, s, p) = (
+                    server.clone(),
+                    catalogue.clone(),
+                    settings.clone(),
+                    proposals.clone(),
+                );
+                let (m, u, mail, b) = (
+                    messaging.clone(),
+                    updater.clone(),
+                    creator_mail.clone(),
+                    boutique.clone(),
+                );
+                let _ = std::thread::Builder::new()
+                    .name(format!("fiches-publiques-{i}"))
+                    .spawn(move || serve(server, c, s, p, m, u, mail, b));
+            }
         }
         Err(e) => eprintln!("serveur de fiches impossible sur le port {port} : {e}"),
     }
@@ -121,7 +140,7 @@ fn enabled(settings: &RwLock<Settings>) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 fn serve(
-    server: Server,
+    server: Arc<Server>,
     catalogue: Arc<Mutex<Catalogue>>,
     settings: Arc<RwLock<Settings>>,
     proposals: Arc<Proposals>,
@@ -419,7 +438,14 @@ mod tests {
         );
         std::thread::spawn(move || {
             serve(
-                server, a2, settings, proposals, messaging, updater, mail, boutique,
+                Arc::new(server),
+                a2,
+                settings,
+                proposals,
+                messaging,
+                updater,
+                mail,
+                boutique,
             )
         });
 
