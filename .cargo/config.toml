@@ -1,0 +1,8 @@
+# Windows : la bibliothèque C de Microsoft (vcruntime140.dll) est liée dans
+# les exécutables. Sans cela, `veldrad.exe` ne démarre pas sur un PC où le
+# « Redistribuable Visual C++ » n'est pas installé (Windows neuf).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

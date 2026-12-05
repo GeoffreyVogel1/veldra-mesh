@@ -1,5 +1,6 @@
 # Paquets d'installation de Veldra Mesh, publiés dans les Releases GitHub.
-# - Windows : installateur .exe (pour l'utilisateur, sans droits admin).
+# - Windows : installateur .exe (pour l'utilisateur, sans droits admin),
+#   pour les PC x64 et pour les PC ARM (ARM64, Snapdragon…).
 # - Linux : .deb (Debian, Ubuntu, Mint…), .rpm (Fedora, openSUSE…), AppImage
 #   (toutes distributions) et archive .tar.gz avec un installateur pour
 #   l'utilisateur (seule forme Linux qui se met à jour toute seule).
@@ -37,6 +38,12 @@ jobs:
             triple: x86_64-pc-windows-msvc
             bundles: nsis
             platform: windows-x86_64
+            installer: Windows-installateur
+          - os: windows-11-arm
+            triple: aarch64-pc-windows-msvc
+            bundles: nsis
+            platform: windows-aarch64
+            installer: Windows-ARM64-installateur
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -89,12 +96,21 @@ jobs:
           mkdir -p sortie
           B=target/release/bundle
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp $B/nsis/*-setup.exe "sortie/Veldra-Mesh-${VERSION}-Windows-installateur.exe"
+            # Un exécutable pour la mauvaise architecture donne sous Windows
+            # « Cette application ne peut pas s'exécuter sur votre PC » :
+            # on vérifie l'en-tête PE avant de publier quoi que ce soit.
+            node outils/github/verifier-pe.mjs ${{ matrix.platform }} target/release/veldra.exe target/release/veldrad.exe
+            cp $B/nsis/*-setup.exe "sortie/Veldra-Mesh-${VERSION}-${{ matrix.installer }}.exe"
             # Paquet pour les mises à jour de pair à pair (publié par le créateur).
             mkdir -p p2p
             cp target/release/veldra.exe target/release/veldrad.exe p2p/
             ./target/release/veldrad.exe build-id > p2p/build-id.txt
-            (cd p2p && 7z a -tzip "../sortie/veldra-mesh-${VERSION}-maj-windows-x86_64.zip" . >/dev/null)
+            ZIP="veldra-mesh-${VERSION}-maj-${{ matrix.platform }}.zip"
+            if command -v 7z >/dev/null; then
+              (cd p2p && 7z a -tzip "../sortie/$ZIP" . >/dev/null)
+            else
+              pwsh -NoProfile -Command "Compress-Archive -Path p2p/* -DestinationPath sortie/$ZIP"
+            fi
             # Mises à jour par GitHub : binaires nus et leur manifeste.
             node outils/github/manifeste-maj.mjs ${{ matrix.platform }} sortie target/release/veldrad.exe target/release/veldra.exe target/release/veldrad.exe
           else
@@ -149,7 +165,8 @@ jobs:
           body: |
             ## Installer Veldra Mesh
 
-            **Windows** : téléchargez `Veldra-Mesh-…-Windows-installateur.exe` et lancez-le. Pas besoin de droits administrateur ; Veldra Mesh apparaît dans le menu Démarrer et se met à jour tout seul.
+            **Windows** (Windows 10 ou 11, 64 bits) : téléchargez `Veldra-Mesh-…-Windows-installateur.exe` et lancez-le. Pas besoin de droits administrateur ; Veldra Mesh apparaît dans le menu Démarrer et se met à jour tout seul.
+            Sur un PC à processeur ARM (Snapdragon, Surface Pro X…), prenez `Veldra-Mesh-…-Windows-ARM64-installateur.exe`. Windows 32 bits n'est pas pris en charge.
 
             **Linux**, au choix :
             - **Toutes distributions, avec mises à jour automatiques** : décompressez `veldra-mesh-…-linux-x86_64.tar.gz` puis lancez `./installer.sh` dans le dossier. Veldra Mesh apparaît dans le menu des applications.
@@ -158,4 +175,4 @@ jobs:
             - **AppImage** : rendez le fichier exécutable (`chmod +x`) puis lancez-le.
 
             Les paquets .deb, .rpm et AppImage se mettent à jour en téléchargeant la nouvelle version ici.
-            Les fichiers `veldra-mesh-…-maj-windows-x86_64.zip` et `maj-…` servent aux mises à jour automatiques (pair à pair ou GitHub) : inutile de les télécharger.
+            Les fichiers `veldra-mesh-…-maj-windows-….zip` et `maj-…` servent aux mises à jour automatiques (pair à pair ou GitHub) : inutile de les télécharger.
