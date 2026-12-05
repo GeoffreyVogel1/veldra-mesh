@@ -31,6 +31,21 @@ mod tv;
 mod update_prompt;
 mod weather;
 
+/// Fenêtre principale, décrite dans `tauri.conf.json` (`create: false`) et
+/// ouverte ici : la version portable garde aussi les données de la page
+/// (préférences d'affichage, cache) dans son dossier `donnees`.
+fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
+    let Some(config) = app.config().app.windows.first().cloned() else {
+        return Ok(());
+    };
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    if let Some(dir) = veldra_core::paths::portable_dir() {
+        builder = builder.data_directory(dir.join("webview"));
+    }
+    builder.build()?;
+    Ok(())
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     linux_rendering_workaround();
@@ -64,6 +79,7 @@ fn main() {
         .setup(|app| {
             use tauri::Manager;
             app.state::<state::AppState>().service.ensure_running();
+            open_main_window(app)?;
             fullscreen::init(app.handle());
             instance::serve_focus(app.handle().clone());
             Ok(())

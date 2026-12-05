@@ -253,6 +253,8 @@ Les paquets sont dans les **Releases** du dépôt, compilés par GitHub
 | Windows 10/11 64 bits | `Veldra-Mesh-…-Windows-installateur.exe` (sans droits admin, menu Démarrer) | automatiques, de pair à pair |
 | Windows 32 bits | `Veldra-Mesh-…-Windows-32bits-installateur.exe` | automatiques, de pair à pair |
 | Windows sur ARM (Snapdragon…) | `Veldra-Mesh-…-Windows-ARM64-installateur.exe` | automatiques, de pair à pair |
+| Windows portable (sans installation) | `Veldra-Mesh-…-Windows-portable.zip` (aussi `-32bits-portable`, `-ARM64-portable`) | automatiques, de pair à pair |
+| Linux portable | `veldra-mesh-…-linux-x86_64-portable.tar.gz`, puis `./veldra` | automatiques, de pair à pair |
 | Linux, toutes distributions | `veldra-mesh-…-linux-x86_64.tar.gz`, puis `./installer.sh` (menu des applications) | automatiques, de pair à pair |
 | Debian, Ubuntu, Mint | `sudo apt install ./veldra-mesh_…_amd64.deb` | nouvelle Release |
 | Fedora, openSUSE | `sudo dnf install ./veldra-mesh-….x86_64.rpm` | nouvelle Release |
@@ -261,6 +263,10 @@ Les paquets sont dans les **Releases** du dépôt, compilés par GitHub
 Linux demande WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` sous Debian/Ubuntu,
 `webkit2gtk4.1` sous Fedora). `~/.local/share/veldra-mesh/desinstaller.sh`
 retire l'installation pour l'utilisateur ; les données restent.
+
+Version portable : un fichier `portable` à côté de l'exécutable range toutes
+les données dans le dossier `donnees` à côté (voir `crates/veldra-core/src/paths.rs`),
+et le démarrage avec le PC est désactivé par défaut.
 
 L'installateur Windows vérifie le processeur et indique la bonne version
 si ce n'est pas la sienne (sans cela, Windows affichait « Cette application

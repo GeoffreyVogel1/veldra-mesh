@@ -91,7 +91,9 @@ impl Default for Settings {
             cache_limit_gb: None,
             max_active_downloads: 4,
             disk_reserve_gb: 2,
-            start_with_pc: true,
+            // La version portable ne s'inscrit pas au démarrage du PC
+            // (activable dans les réglages).
+            start_with_pc: !paths::is_portable(),
             hide_adult: true,
             appearance: Appearance::default(),
             display: Display::default(),
