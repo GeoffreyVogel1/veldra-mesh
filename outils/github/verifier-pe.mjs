@@ -5,14 +5,14 @@
 // pas sur un Windows neuf (Redistribuable Visual C++ absent).
 //
 // Usage : node verifier-pe.mjs <plateforme> <fichier.exe>…
-//   plateforme : windows-x86_64 ou windows-aarch64
+//   plateforme : windows-x86_64, windows-x86 ou windows-aarch64
 import { readFileSync } from 'node:fs';
 
-const MACHINES = { 'windows-x86_64': 0x8664, 'windows-aarch64': 0xaa64 };
+const MACHINES = { 'windows-x86_64': 0x8664, 'windows-x86': 0x14c, 'windows-aarch64': 0xaa64 };
 const [platform, ...files] = process.argv.slice(2);
 const expected = MACHINES[platform];
 if (expected === undefined || files.length === 0) {
-    console.error('usage : verifier-pe.mjs <windows-x86_64|windows-aarch64> <fichier.exe>…');
+    console.error('usage : verifier-pe.mjs <windows-x86_64|windows-x86|windows-aarch64> <fichier.exe>…');
     process.exit(2);
 }
 

@@ -1,9 +1,11 @@
 ﻿; Crochets de l'installateur Windows (NSIS) de Veldra Mesh.
 ;
 ; Avant d'installer, vérifie que ce PC peut exécuter la version contenue dans
-; l'installateur. Sans cette vérification, l'installation « réussit » sur un
-; Windows 32 bits ou un PC ARM sous Windows 10, puis Windows refuse de lancer
-; Veldra Mesh avec « Cette application ne peut pas s'exécuter sur votre PC ».
+; l'installateur (64 bits, 32 bits ou ARM64). Sans cette vérification,
+; l'installation « réussit » sur un Windows 32 bits ou un PC ARM sous
+; Windows 10, puis Windows refuse de lancer Veldra Mesh avec « Cette
+; application ne peut pas s'exécuter sur votre PC ». La version 32 bits
+; fonctionne partout et n'a pas besoin de vérification.
 ;
 ; L'architecture réelle du processeur est lue dans le registre (clé non
 ; redirigée pour un programme 32 bits) : AMD64, ARM64 ou x86.
@@ -25,7 +27,7 @@
   ReadRegStr $1 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
   !if "${ARCH}" == "x64"
     ${If} $0 == "x86"
-      MessageBox MB_ICONSTOP|MB_OK "Veldra Mesh nécessite Windows 64 bits.$\r$\n$\r$\nCe PC fonctionne avec Windows 32 bits : Veldra Mesh ne peut pas y être installé.$\r$\n$\r$\nVeldra Mesh requires 64-bit Windows; this PC runs 32-bit Windows." /SD IDOK
+      MessageBox MB_ICONSTOP|MB_OK "Ce PC fonctionne avec Windows 32 bits, et cet installateur contient la version 64 bits.$\r$\n$\r$\nTéléchargez « Veldra-Mesh-…-Windows-32bits-installateur.exe » sur la page des versions.$\r$\n$\r$\nThis PC runs 32-bit Windows: download the 32-bit installer instead." /SD IDOK
       Abort "Windows 32 bits non pris en charge."
     ${ElseIf} $0 == "ARM64"
     ${AndIf} $1 < 22000
@@ -34,7 +36,7 @@
     ${EndIf}
   !else if "${ARCH}" == "arm64"
     ${If} $0 != "ARM64"
-      MessageBox MB_ICONSTOP|MB_OK "Cet installateur est réservé aux PC à processeur ARM (Snapdragon…).$\r$\n$\r$\nTéléchargez « Veldra-Mesh-…-Windows-installateur.exe » (sans ARM64) sur la page des versions.$\r$\n$\r$\nThis installer is for ARM PCs only: download the regular Windows installer." /SD IDOK
+      MessageBox MB_ICONSTOP|MB_OK "Cet installateur est réservé aux PC à processeur ARM (Snapdragon…).$\r$\n$\r$\nTéléchargez « Veldra-Mesh-…-Windows-installateur.exe » (64 bits) ou « …-Windows-32bits-installateur.exe » (32 bits) sur la page des versions.$\r$\n$\r$\nThis installer is for ARM PCs only: download the 64-bit or 32-bit Windows installer." /SD IDOK
       Abort "Installateur ARM64 sur un PC non ARM."
     ${EndIf}
   !endif

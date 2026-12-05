@@ -251,6 +251,7 @@ Les paquets sont dans les **Releases** du dépôt, compilés par GitHub
 | Système | Fichier | Mises à jour |
 |---|---|---|
 | Windows 10/11 64 bits | `Veldra-Mesh-…-Windows-installateur.exe` (sans droits admin, menu Démarrer) | automatiques, de pair à pair |
+| Windows 32 bits | `Veldra-Mesh-…-Windows-32bits-installateur.exe` | automatiques, de pair à pair |
 | Windows sur ARM (Snapdragon…) | `Veldra-Mesh-…-Windows-ARM64-installateur.exe` | automatiques, de pair à pair |
 | Linux, toutes distributions | `veldra-mesh-…-linux-x86_64.tar.gz`, puis `./installer.sh` (menu des applications) | automatiques, de pair à pair |
 | Debian, Ubuntu, Mint | `sudo apt install ./veldra-mesh_…_amd64.deb` | nouvelle Release |
@@ -261,13 +262,13 @@ Linux demande WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` sous Debian/Ubuntu,
 `webkit2gtk4.1` sous Fedora). `~/.local/share/veldra-mesh/desinstaller.sh`
 retire l'installation pour l'utilisateur ; les données restent.
 
-Windows 32 bits n'est pas pris en charge : l'installateur le dit et
-s'arrête (sans cela, Windows affichait « Cette application ne peut pas
-s'exécuter sur votre PC » au lancement).
+L'installateur Windows vérifie le processeur et indique la bonne version
+si ce n'est pas la sienne (sans cela, Windows affichait « Cette application
+ne peut pas s'exécuter sur votre PC » au lancement).
 
 Le PC du créateur publie chaque version aux autres pairs (voir
 `service/src/update`) : la version Linux qu'il exécute, et la version
-Windows (x64 et ARM64) de la même compilation, récupérée dans la Release par
+Windows (64 bits, 32 bits et ARM64) de la même compilation, récupérée dans la Release par
 `outils/maj-dev/paquet-windows.sh`.
 
 ## Compiler et lancer

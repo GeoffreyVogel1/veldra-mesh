@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sur le PC du créateur : récupère, dans la dernière Release GitHub, les paquets
-# Windows (x64 et ARM64) compilés pour la version installée ici, et les range pour que le
+# Windows (64 bits, 32 bits et ARM64) compilés pour la version installée ici, et les range pour que le
 # service les publie de pair à pair avec la version Linux. Ne fait rien sans
 # l'outil `gh` connecté, ou quand ils sont déjà là.
 set -euo pipefail
@@ -13,8 +13,8 @@ command -v gh >/dev/null || exit 0
 [ -x "$INSTALLED" ] || exit 0
 BUILD="$("$INSTALLED" build-id)"
 
-# PC x64 et PC ARM (ARM64).
-for PLATFORM in windows-x86_64 windows-aarch64; do
+# PC 64 bits, 32 bits et ARM.
+for PLATFORM in windows-x86_64 windows-x86 windows-aarch64; do
   TARGET="$A_PUBLIER/$PLATFORM"
   [ "$(cat "$TARGET/build-id.txt" 2>/dev/null)" = "$BUILD" ] && continue
   TMP="$(mktemp -d)"
