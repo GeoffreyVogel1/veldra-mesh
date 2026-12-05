@@ -238,7 +238,12 @@ fn run() -> std::io::Result<()> {
     refresh_sources(importer.clone(), settings.clone());
     lan::start(found.clone(), network.fiche_port);
     startup::step("DHT");
-    let (status, dht) = node::start(found, network.dht_port, network.fiche_port)?;
+    let (status, dht) = node::start(
+        found,
+        network.dht_port,
+        network.fiche_port,
+        network.rendezvous_key.clone(),
+    )?;
     importer.set_dht(dht.clone());
     let pseudos = pseudos::Pseudos::start(dht.clone(), data.join("pseudos.json"));
     wants::start(
