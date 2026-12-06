@@ -51,11 +51,7 @@ pub fn handle(m: &Messaging, request: &mut Request) -> Option<Reply> {
         (Method::Get, "/v1/presence") => Ok(json!(m.presences(0))),
         (Method::Post, "/v1/presence") => announce(m, request),
         (Method::Post, "/v1/courrier") => {
-            let from = match request.remote_addr() {
-                Some(SocketAddr::V4(a)) => super::quota::source_of(*a.ip()),
-                Some(SocketAddr::V6(a)) => a.ip().to_string(),
-                None => "inconnue".into(),
-            };
+            let from = crate::quic::provenance(request.remote_addr());
             body::<Envelope>(request)
                 .and_then(|e| m.open_from::<Letter>(&e.sealed).ok_or(()))
                 .map(|letter| {
@@ -93,8 +89,21 @@ pub fn handle(m: &Messaging, request: &mut Request) -> Option<Reply> {
 }
 
 fn announce(m: &Messaging, request: &mut Request) -> Result<serde_json::Value, ()> {
-    let ip = match request.remote_addr() {
-        Some(SocketAddr::V4(a)) if m.may_call(*a.ip()) => *a.ip(),
+    // Venue par Iroh : on lui répondra par l'alias de son pair, qui passe
+    // même derrière un CGNAT.
+    if let Some(alias) = crate::quic::route_of(request.remote_addr()) {
+        let p: Presences = body(request)?;
+        m.merge(alias, p);
+        return Ok(json!({}));
+    }
+    let from = match crate::quic::front::origin(request.remote_addr()) {
+        Some(crate::quic::front::Origin::Direct(from)) => Some(from),
+        // Tests : appel direct du serveur, sans porte d'entrée.
+        None if m.allow_local => request.remote_addr().copied(),
+        _ => None,
+    };
+    let ip = match from {
+        Some(SocketAddr::V4(a)) if m.may_call(a) => *a.ip(),
         _ => return Err(()),
     };
     let p: Presences = body(request)?;
