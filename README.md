@@ -71,6 +71,10 @@ Linux demande WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` sous Debian/Ubuntu, `webkit2g
 
 Ouvrez le `.dmg` et glissez Veldra Mesh dans **Applications**. Le service d'arrière-plan démarre avec votre session (agent launchd). L'application n'est pas encore notarisée par Apple : au premier lancement, macOS refuse de l'ouvrir. Allez dans **Réglages Système › Confidentialité et sécurité** et cliquez sur **Ouvrir quand même** (macOS 14 et avant : clic droit sur l'application › **Ouvrir**). Il n'y a plus à le refaire ensuite.
 
+### NAS et serveur maison (Docker)
+
+Pour partager 24 h/24 sans PC allumé, le service tourne aussi sur un NAS (Synology, QNAP…) ou un serveur maison, en image Docker pour amd64 et arm64 : `ghcr.io/veldra-opensource/veldra-mesh`. L'application s'y connecte dans **Réglages › Serveur › NAS (Docker)**, sur le réseau local, avec le jeton du conteneur. Mode d'emploi (Synology, QNAP, docker compose) : [docs/DOCKER.md](docs/DOCKER.md).
+
 ### Mises à jour
 
 Les versions Windows et macOS, l'archive Linux `installer.sh` et les versions portables trouvent les nouvelles versions toutes seules : sur GitHub d'abord, auprès des autres Veldra si GitHub ne répond pas. Une nouvelle version est téléchargée et vérifiée, puis attend votre clic sur **Installer** (Réglages › Mises à jour, où l'installation automatique peut aussi être choisie). Les paquets `.deb`, `.rpm` et AppImage se mettent à jour en installant la nouvelle Release.
@@ -129,6 +133,7 @@ Déjà fait :
 
 - [Planning de vitesse par heure](https://github.com/Veldra-opensource/veldra-mesh/issues/18) : une grille de 7 jours × 24 heures dans Réglages › Téléchargements, pour limiter l'envoi et la réception à certaines heures (pleine vitesse la nuit, limitée en journée…), sans redémarrer les téléchargements
 - [Torrents d'Archive.org qui ne restent plus à 0 %](https://github.com/Veldra-opensource/veldra-mesh/issues/82) : quand personne ne les partage, les morceaux arrivent directement des serveurs d'Archive.org (sources web du .torrent), chacun vérifié avant d'être écrit, puis le fichier se partage en pair à pair
+- [Version NAS (Docker)](https://github.com/Veldra-opensource/veldra-mesh/issues/10) : image Docker amd64/arm64 pour Synology, QNAP ou serveur maison, pilotée depuis Réglages › Serveur en connexion directe (réseau local seulement, demandes signées avec le jeton du conteneur), avec les dossiers du NAS à partager (voir [docs/DOCKER.md](docs/DOCKER.md))
 - [Répondre à une demande avec un partage existant](https://github.com/Veldra-opensource/veldra-mesh/issues/75) : « Je l'ai » propose vos partages, les plus ressemblants d'abord ; celui choisi est relié à l'œuvre demandée et le demandeur est prévenu
 - [Un torrent par sous-dossier pour les gros dossiers](https://github.com/Veldra-opensource/veldra-mesh/issues/76) : l'option « Bibliothèque » de Mes partages fait de chaque sous-dossier son propre torrent, avec sa propre fiche
 - [Les dernières fiches reçues en tête du catalogue](https://github.com/Veldra-opensource/veldra-mesh/issues/84) : « Ajouts récents » suit la date d'arrivée sur ce PC, et plus seulement la date de publication
@@ -203,7 +208,8 @@ L'interface s'ouvre aussi dans un navigateur, avec un faux service en mémoire :
 | `service` | Service d'arrière-plan `veldrad` : DHT, moteur torrent, catalogue, messagerie, API locale. |
 | `app/src-tauri` | Application Tauri 2. |
 | `app/ui` | Interface HTML/CSS/JS, sans framework. |
-| `docs` | [Fonctionnement détaillé](docs/FONCTIONNEMENT.md), [mises à jour](docs/MISES-A-JOUR.md), [relais serveur](docs/RELAIS.md), [Boutique](docs/BOUTIQUE.md), [plugins](docs/PLUGINS.md). |
+| `outils/docker` | Lanceur de l'image Docker (NAS), voir le `Dockerfile` à la racine. |
+| `docs` | [Fonctionnement détaillé](docs/FONCTIONNEMENT.md), [mises à jour](docs/MISES-A-JOUR.md), [relais serveur](docs/RELAIS.md), [NAS Docker](docs/DOCKER.md), [Boutique](docs/BOUTIQUE.md), [plugins](docs/PLUGINS.md). |
 
 ## Contributeurs
 

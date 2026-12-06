@@ -71,6 +71,10 @@ Linux needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian/Ubuntu, `webkit2gtk4.
 
 Open the `.dmg` and drag Veldra Mesh into **Applications**. The background service starts with your session (launchd agent). The app is not notarized by Apple yet: on first launch, macOS refuses to open it. Go to **System Settings › Privacy & Security** and click **Open Anyway** (macOS 14 and earlier: right-click the app › **Open**). You only need to do this once.
 
+### NAS and home server (Docker)
+
+To share around the clock without a PC switched on, the service also runs on a NAS (Synology, QNAP…) or a home server, as a Docker image for amd64 and arm64: `ghcr.io/veldra-opensource/veldra-mesh`. The app connects to it in **Settings › Server › NAS (Docker)**, on the local network, with the container's token. Guide (Synology, QNAP, docker compose): [docs/DOCKER.md](docs/DOCKER.md#english).
+
 ### Updates
 
 Windows and macOS builds, the Linux `installer.sh` archive and portable builds find new releases on their own: on GitHub first, from other Veldra peers if GitHub does not answer. A new release is downloaded and verified, then waits for you to click **Install** (Settings › Updates, where automatic installation can also be chosen). The `.deb`, `.rpm` and AppImage packages update by installing the new Release.
@@ -129,6 +133,7 @@ Already done:
 
 - [Hourly speed schedule](https://github.com/Veldra-opensource/veldra-mesh/issues/18): a 7 days × 24 hours grid in Settings › Downloads to limit upload and download speeds at certain hours (full speed at night, limited during the day…), without restarting downloads
 - [Archive.org torrents no longer stuck at 0%](https://github.com/Veldra-opensource/veldra-mesh/issues/82): when nobody shares them, pieces come straight from Archive.org's servers (the .torrent's web seeds), each one verified before it is written, then the file is shared peer to peer
+- [NAS build (Docker)](https://github.com/Veldra-opensource/veldra-mesh/issues/10): amd64/arm64 Docker image for Synology, QNAP or a home server, managed from Settings › Server over a direct connection (local network only, requests signed with the container's token), with NAS folders to share (see [docs/DOCKER.md](docs/DOCKER.md#english))
 - [Answer a request with an existing share](https://github.com/Veldra-opensource/veldra-mesh/issues/75): "I have it" lists your shares, closest matches first; the one you pick is linked to the requested work and the requester is notified
 - [One torrent per subfolder for big folders](https://github.com/Veldra-opensource/veldra-mesh/issues/76): the "Library" option in My shares turns each subfolder into its own torrent, with its own listing
 - [Latest received listings first in the catalogue](https://github.com/Veldra-opensource/veldra-mesh/issues/84): "Recently added" follows the date a listing reached this PC, not only its publication date
@@ -203,7 +208,8 @@ The UI also opens in a browser with an in-memory fake service: `cd app/ui && pyt
 | `service` | `veldrad` background service: DHT, torrent engine, catalogue, messaging, local API. |
 | `app/src-tauri` | Tauri 2 app. |
 | `app/ui` | HTML/CSS/JS UI, no framework. |
-| `docs` | Detailed docs (in French): [how it works](docs/FONCTIONNEMENT.md), [updates](docs/MISES-A-JOUR.md), [server relay](docs/RELAIS.md), [Shop](docs/BOUTIQUE.md), [plugins](docs/PLUGINS.md). |
+| `outils/docker` | Docker image launcher (NAS), see the `Dockerfile` at the root. |
+| `docs` | Detailed docs (in French): [how it works](docs/FONCTIONNEMENT.md), [updates](docs/MISES-A-JOUR.md), [server relay](docs/RELAIS.md), [NAS Docker](docs/DOCKER.md), [Shop](docs/BOUTIQUE.md), [plugins](docs/PLUGINS.md). |
 
 ## Contributors
 
