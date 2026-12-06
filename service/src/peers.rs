@@ -9,7 +9,7 @@
 //! passent par le même chemin (voir `proposals`).
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -156,11 +156,24 @@ fn serve(
 ) {
     let json = Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
     // Un relais se signale (anonymement) pour figurer dans le Maillage des autres.
-    let relay = crate::relais::active()
-        .then(|| crate::relais_vus::own_id(messaging.node_hex()))
-        .and_then(|id| Header::from_bytes(crate::relais_vus::HEADER, id).ok());
+    let own = crate::relais::active().then(|| crate::relais_vus::own_id(messaging.node_hex()));
+    if let Some(id) = &own {
+        crate::relais_vus::set_own(id.clone());
+    }
+    let relay = own.and_then(|id| Header::from_bytes(crate::relais_vus::HEADER, id).ok());
     for request in server.incoming_requests() {
         note_inbound(request.remote_addr());
+        // Un relais venu relever nos fiches se signale par le même en-tête
+        // (lu seulement sur la route des fiches ; un seul relais par adresse).
+        if request.url().starts_with("/v1/fiches?") {
+            let header = request
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv(crate::relais_vus::HEADER));
+            if let (Some(h), Some(from)) = (header, request.remote_addr()) {
+                crate::relais_vus::seen(h.value.as_str(), from.ip(), crate::import::text::now());
+            }
+        }
         let Some(request) = crate::update::public::handle(&updater, request) else {
             continue;
         };
@@ -373,7 +386,7 @@ async fn pull(
             break;
         };
         if let Some(id) = relay {
-            crate::relais_vus::seen(&id, crate::import::text::now());
+            crate::relais_vus::seen(&id, IpAddr::V4(*peer.ip()), crate::import::text::now());
         }
         since = since.max(page.next);
         if let Ok(cat) = catalogue.lock() {
@@ -410,7 +423,11 @@ async fn pull(
 
 /// Une page de fiches, avec l'identifiant de relais du pair s'il en est un.
 async fn fetch_page(client: &reqwest::Client, url: &str) -> anyhow::Result<(Page, Option<String>)> {
-    let mut resp = client.get(url).send().await?.error_for_status()?;
+    let mut request = client.get(url);
+    if let Some(id) = crate::relais_vus::own() {
+        request = request.header(crate::relais_vus::HEADER, id);
+    }
+    let mut resp = request.send().await?.error_for_status()?;
     let relay = resp
         .headers()
         .get(crate::relais_vus::HEADER)
