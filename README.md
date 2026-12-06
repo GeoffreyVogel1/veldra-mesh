@@ -134,6 +134,7 @@ Déjà fait :
 - [Mises à jour des plugins contrôlées](https://github.com/Veldra-opensource/veldra-mesh/issues/37) : manuelles par défaut, jamais automatiques pour un plugin qui lit vos données et parle à internet, et liste de retrait signée
 - [Quota de fiches par clé](https://github.com/Veldra-opensource/veldra-mesh/issues/24) : une clé ne peut plus inonder le catalogue de tout le monde, et publier beaucoup demande une preuve de travail
 - [Masquer tout ce qui vient d'un partageur](https://github.com/Veldra-opensource/veldra-mesh/issues/23) dans le catalogue (spam, fichiers piégés)
+- [Alerte quand un torrent contient un programme](https://github.com/Veldra-opensource/veldra-mesh/issues/25) (Windows, Linux, macOS, Android) alors que la fiche annonce un film, une série ou un album : alerte rouge, pause automatique, et « Vérifier les fichiers » avant de télécharger
 
 Les idées à l'étude (version NAS, recherche chez les autres Veldra, avis par fiche…) sont dans la colonne **Idées** du tableau. Votre avis compte, commentez les issues.
 
