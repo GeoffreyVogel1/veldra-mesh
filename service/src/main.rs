@@ -266,7 +266,12 @@ fn run() -> std::io::Result<()> {
     lan::start(found.clone(), network.fiche_port);
     startup::step("DHT");
     let found_for_quic = found.clone();
-    let (status, dht) = node::start(found, network.dht_port, network.fiche_port)?;
+    let (status, dht) = node::start(
+        found,
+        network.dht_port,
+        network.fiche_port,
+        network.rendezvous_key.clone(),
+    )?;
     if let Some(internal) = internal {
         quic::start(
             &irt,
@@ -278,6 +283,7 @@ fn run() -> std::io::Result<()> {
                 status: status.clone(),
                 dht: dht.clone(),
                 relay: relay_local,
+                rendezvous_key: network.rendezvous_key.clone(),
             },
         );
     }
