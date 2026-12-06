@@ -39,11 +39,13 @@ mod proposals;
 mod pseudos;
 mod quic;
 mod quotas;
+mod recherche;
 mod relais;
 mod relais_vus;
 mod release_name;
 mod rendezvous;
 mod safe_http;
+mod sante;
 mod scan;
 mod seedbox;
 mod serveur;
@@ -140,6 +142,8 @@ fn run() -> std::io::Result<()> {
     let catalogue_path = paths::data_dir().join("catalogue.sqlite3");
     let catalogue = Catalogue::open(&catalogue_path).map_err(std::io::Error::other)?;
     let readers = catalogue::Readers::open(&catalogue_path).map_err(std::io::Error::other)?;
+    // Recherches et relevés de santé demandés par les autres Veldra.
+    recherche::init(catalogue::Readers::open(&catalogue_path).map_err(std::io::Error::other)?);
     // Les anciennes versions ajoutaient des fiches de démonstration : on les retire.
     if let Err(e) = catalogue.remove_demo() {
         eprintln!("nettoyage du catalogue : {e}");
@@ -278,6 +282,13 @@ fn run() -> std::io::Result<()> {
         );
     }
     importer.set_dht(dht.clone());
+    sante::start(
+        &rt,
+        catalogue.clone(),
+        settings.clone(),
+        found_for_api.clone(),
+        dht.clone(),
+    );
     let pseudos = pseudos::Pseudos::start(dht.clone(), data.join("pseudos.json"));
     wants::start(
         dht,
