@@ -79,6 +79,11 @@ pub struct SharedFolder {
     /// .torrent existant de ce dossier : on vérifie au lieu de tout recalculer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent: Option<PathBuf>,
+    /// Bibliothèque : chaque sous-dossier (ou fichier) du dossier devient son
+    /// propre torrent, avec sa propre fiche, au lieu d'un seul torrent pour
+    /// tout le dossier.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library: bool,
     /// Œuvre TMDB choisie à la main (« movie:603 », « tv:1399 »), par
     /// exemple en répondant à une demande : la fiche prend cette œuvre au
     /// lieu de la chercher d'après le titre. Vide = recherche habituelle.
@@ -158,6 +163,13 @@ pub fn sanitize_shares(shares: Vec<SharedFolder>) -> Vec<SharedFolder> {
         s.title = s.title.trim().chars().take(200).collect();
         s.description = s.description.trim().chars().take(2_000).collect();
         s.pseudo = s.pseudo.trim().chars().take(40).collect();
+        // Une bibliothèque n'a ni titre ni .torrent à elle : chaque élément
+        // a le sien.
+        if s.library {
+            s.title.clear();
+            s.torrent = None;
+            s.tmdb.clear();
+        }
         if parse_tmdb_work(&s.tmdb).is_none() {
             s.tmdb.clear();
         }
@@ -236,11 +248,29 @@ mod tests {
             description: String::new(),
             pseudo: String::new(),
             torrent: None,
+            library: false,
             tmdb: String::new(),
         };
         let out = sanitize_shares(vec![f("/home/a/Films"), f("relatif"), f("/home/a/Films")]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].category, "autre");
+    }
+
+    #[test]
+    fn une_bibliotheque_n_a_ni_titre_ni_torrent() {
+        let raw = serde_json::json!({
+            "path": "/home/a/Films", "category": "film", "title": "Mes films",
+            "torrent": "/home/a/Films.torrent", "library": true,
+        });
+        let out = sanitize_shares(vec![serde_json::from_value(raw).unwrap()]);
+        assert!(out[0].library);
+        assert!(out[0].title.is_empty());
+        assert!(out[0].torrent.is_none());
+        // Réglages d'avant : un seul torrent par dossier.
+        let old: SharedFolder =
+            serde_json::from_value(serde_json::json!({ "path": "/a", "category": "film" }))
+                .unwrap();
+        assert!(!old.library);
     }
 
     #[test]
