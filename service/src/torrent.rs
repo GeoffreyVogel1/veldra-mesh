@@ -39,6 +39,7 @@ pub mod recovery;
 mod seed;
 pub mod supervisor;
 pub mod watch;
+pub mod webseed;
 
 pub use info::TorrentInfo;
 use watch::{Hold, Watch};
@@ -159,6 +160,7 @@ impl Engine {
         if recovered > 0 {
             eprintln!("{recovered} téléchargement(s) récupéré(s) après un arrêt brutal");
         }
+        webseed::readd_leftovers(&session, &rt, &torrents_dir);
         let aside = prepared.aside;
         let engine = Self {
             listening: session.listen_addr().is_some(),
@@ -288,6 +290,7 @@ impl Engine {
         let held = {
             let mut w = self.watch();
             w.forced.remove(id);
+            w.stop_web(id);
             w.release(id).is_some()
         };
         match self.rt.block_on(self.session.pause(&h)) {
