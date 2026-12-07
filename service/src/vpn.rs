@@ -1,10 +1,13 @@
 //! VPN (Réglages › VPN) : tout le trafic du service passe par la carte
 //! réseau du VPN choisie, sinon rien ne passe.
 //!
-//! - VPN présent : les appels web et le nœud DHT partent de l'adresse du
-//!   VPN. Le moteur torrent est lié à sa carte (DHT, trackers, pairs) : si
-//!   elle tombe, rien ne sort par la connexion normale, même avant que la
-//!   surveillance le voie (Linux, macOS et Windows).
+//! - VPN présent : tout part de l'adresse du VPN et, sous Linux et macOS,
+//!   est aussi lié à sa carte : moteur torrent (DHT, trackers, pairs), nœud
+//!   DHT de Veldra, Iroh et appels web. Sans cette liaison, un VPN qui ne
+//!   prend pas la route par défaut (tunnel partiel) laisserait sortir par la
+//!   connexion normale des paquets à l'adresse du VPN, que la box peut
+//!   traduire avec l'IP réelle. Windows n'envoie un paquet que par la carte
+//!   de son adresse source ; le moteur torrent y est lié à la carte aussi.
 //! - VPN choisi mais absent : coupure. Les appels web partent d'une adresse
 //!   qui n'existe pas (ils échouent), le DHT reste sur ce PC et les torrents
 //!   ne joignent plus personne.
@@ -158,10 +161,66 @@ fn device_of(state: &State) -> Option<String> {
 /// Client web qui respecte le VPN : à utiliser pour tout appel sortant.
 pub fn client() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
-    match bind_ip() {
+    let builder = match bind_ip() {
         Some(ip) => builder.local_address(std::net::IpAddr::V4(ip)),
         None => builder,
+    };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let builder = match device() {
+        Some(name) => builder.interface(&name),
+        None => builder,
+    };
+    builder
+}
+
+/// Lie `socket` à la carte du VPN quand il est actif (rien sinon) : ses
+/// paquets ne peuvent plus sortir par une autre carte, même si la table de
+/// routage les y enverrait. Linux : SO_BINDTODEVICE ; macOS : IP_BOUND_IF.
+/// Windows : rien à faire, l'adresse du VPN suffit (voir en tête).
+pub fn bind_socket(socket: socket2::SockRef<'_>, v6: bool) -> std::io::Result<()> {
+    match device() {
+        Some(name) => bind_socket_to(socket, &name, v6),
+        None => Ok(()),
     }
+}
+
+/// Pour le nœud DHT de Veldra (`mainline`, IPv4), appelé avant tout envoi.
+pub fn dht_socket_hook(socket: &std::net::UdpSocket) -> std::io::Result<()> {
+    bind_socket(socket2::SockRef::from(socket), false)
+}
+
+/// Pour Iroh : tout socket UDP qu'il crée (`netwatch`), y compris ceux qu'il
+/// recrée après un changement de réseau, est lié à la carte du VPN avant
+/// d'être ouvert. Une erreur fait échouer sa création : rien ne part.
+pub fn install_iroh_socket_hook() {
+    netwatch::set_default_configure(|socket, family| {
+        bind_socket(
+            socket2::SockRef::from(&socket),
+            family == netwatch::IpFamily::V6,
+        )
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn bind_socket_to(socket: socket2::SockRef<'_>, name: &str, _v6: bool) -> std::io::Result<()> {
+    socket.bind_device(Some(name.as_bytes()))
+}
+
+#[cfg(target_os = "macos")]
+fn bind_socket_to(socket: socket2::SockRef<'_>, name: &str, v6: bool) -> std::io::Result<()> {
+    let cname = std::ffi::CString::new(name).map_err(std::io::Error::other)?;
+    let index = std::num::NonZeroU32::new(unsafe { libc::if_nametoindex(cname.as_ptr()) })
+        .ok_or_else(std::io::Error::last_os_error)?;
+    if v6 {
+        socket.bind_device_by_index_v6(Some(index))
+    } else {
+        socket.bind_device_by_index_v4(Some(index))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn bind_socket_to(_socket: socket2::SockRef<'_>, _name: &str, _v6: bool) -> std::io::Result<()> {
+    Ok(())
 }
 
 pub fn report(configured: &str) -> Report {

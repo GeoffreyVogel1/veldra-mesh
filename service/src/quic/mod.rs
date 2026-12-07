@@ -221,6 +221,9 @@ impl Quic {
     async fn bind(s: Start) -> anyhow::Result<Arc<Self>> {
         let secret = load_or_create_key(&s.data_dir.join("iroh-key"))?;
         let vpn = crate::vpn::bind_ip();
+        // VPN actif : chaque socket UDP d'Iroh, recréations comprises, est
+        // lié aussi à la carte du VPN avant d'être ouvert (vpn.rs).
+        crate::vpn::install_iroh_socket_hook();
         let relays_allowed = vpn.is_none();
         let provider = iroh::tls::default_provider();
         let verifier: iroh_relay::tls::ServerCertVerifierBuilder =
