@@ -4,7 +4,7 @@
  * `?langue=en-GB&continent=europe` simule une langue déjà choisie.
  */
 import { boutiqueCommands } from './preview-boutique.js';
-import { seedboxCommands } from './preview-seedbox.js';
+import { seedboxCommands, torznabCommands } from './preview-seedbox.js';
 import { serveurCommands } from './preview-serveur.js';
 import { decorate, mediaCommands, mediaUrl } from './preview-media.js';
 import { homeCommands } from './preview-home.js';
@@ -169,6 +169,7 @@ function majCheck() {
 const commands = {
     ...boutiqueCommands,
     ...seedboxCommands,
+    ...torznabCommands,
     ...serveurCommands,
     ...homeCommands,
     auth_state: () => ({ session, profiles: profiles.map(({ pseudo, fingerprint: f }) => ({ pseudo, fingerprint: f })) }),
