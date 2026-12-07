@@ -35,6 +35,7 @@ mod maketorrent;
 mod mediainfo;
 mod messaging;
 mod meta;
+mod nfo;
 mod node;
 mod peers;
 mod portmap;
