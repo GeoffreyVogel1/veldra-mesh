@@ -130,8 +130,9 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 Already done:
 
-- [Add your own trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) (next release) to a torrent you share or download, by hand: they stay on your PC, the published torrent and listing do not change, and “Check” shows what each tracker knows
-- [Local Torznab API](https://github.com/Veldra-opensource/veldra-mesh/issues/61) (next release): Prowlarr, Sonarr and Radarr search your catalogue like an indexer, with their own key (Settings › Torznab), on this PC or, if you open it, from your local network
+- [Version 0.3.6](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.6): the service stays responsive even under heavy load (no more “service busy” or “too many open files” crash), catalogue thumbnails load on their own, and GitHub is checked for a new version every 10 minutes (“Check for updates” card)
+- [Add your own trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) to a torrent you share or download, by hand: they stay on your PC, the published torrent and listing do not change, and “Check” shows what each tracker knows
+- [Local Torznab API](https://github.com/Veldra-opensource/veldra-mesh/issues/61): Prowlarr, Sonarr and Radarr search your catalogue like an indexer, with their own key (Settings › Torznab), on this PC or, if you open it, from your local network
 - [VPN fix in 0.3.5](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.5): Veldra's own DHT node, Iroh and web requests are also bound to the VPN adapter (Linux and macOS), even with a VPN that does not take the whole connection
 - [Dashboard listing page and NFO for shares](https://github.com/Veldra-opensource/veldra-mesh/pull/92): everything on one page in three columns (actions, description and NFO, torrent health and sharer); a share's .nfo is published with its listing
 - Received letters marked as read when opened, unread-notification badge in the sidebar, “I have it › Choose” responds to clicks, SSH connections to the relay server without multi-minute waits
