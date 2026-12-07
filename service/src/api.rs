@@ -76,6 +76,7 @@ pub fn serve_early(server: Server, token: String) -> Starting {
     let server = Arc::new(server);
     let ready: Arc<std::sync::OnceLock<Services>> = Default::default();
     let expected = Arc::new(format!("Bearer {token}"));
+    let token = Arc::new(token);
     let (queue, slow) = mpsc::channel::<Request>();
     let slow = Arc::new(Mutex::new(slow));
     let mut workers: Vec<_> = (0..WORKERS)
@@ -94,14 +95,21 @@ pub fn serve_early(server: Server, token: String) -> Starting {
         })
         .collect();
     workers.extend((0..FRONT).map(|_| {
-        let (server, ready, expected, queue) = (
+        let (server, ready, expected, queue, token) = (
             server.clone(),
             ready.clone(),
             expected.clone(),
             queue.clone(),
+            token.clone(),
         );
         std::thread::spawn(move || {
             while let Ok(request) = server.recv() {
+                // Défi du client, même pendant le démarrage : il vérifie que
+                // c'est bien ce service qui écoute avant d'envoyer le jeton.
+                if request.url().starts_with(local_api::CHALLENGE_PATH) {
+                    answer_challenge(request, &token);
+                    continue;
+                }
                 match ready.get() {
                     None => starting(request),
                     Some(services) if request.url() == STATUS_PATH => {
@@ -133,6 +141,28 @@ impl Starting {
             let _ = worker.join();
         }
     }
+}
+
+fn answer_challenge(request: Request, token: &str) {
+    let header = Header::from_bytes("Content-Type", "application/json").expect("en-tête valide");
+    let response = match challenge_reply(request.url(), token) {
+        Some(body) => Response::from_string(body),
+        None => Response::from_string(json!({ "error": "Défi invalide." }).to_string())
+            .with_status_code(400),
+    };
+    let _ = request.respond(response.with_header(header));
+}
+
+/// Réponse JSON au défi de l'adresse `url` (`/v1/defi?n=…`).
+fn challenge_reply(url: &str, token: &str) -> Option<String> {
+    let nonce = url
+        .strip_prefix(local_api::CHALLENGE_PATH)?
+        .strip_prefix("?n=")
+        .filter(|n| local_api::is_nonce(n))?;
+    serde_json::to_string(&local_api::ChallengeReply {
+        preuve: local_api::challenge_answer(token, nonce),
+    })
+    .ok()
 }
 
 fn starting(request: Request) {
@@ -841,5 +871,22 @@ fn check_hash(hash: &str) -> Result<(), (u16, String)> {
         Ok(())
     } else {
         Err((400, "Empreinte invalide.".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_service_releve_le_defi_sans_donner_son_jeton() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let body = challenge_reply(&format!("/v1/defi?n={nonce}"), "jeton").unwrap();
+        let reply: local_api::ChallengeReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.preuve, local_api::challenge_answer("jeton", nonce));
+        assert!(!body.contains("jeton"));
+        assert!(challenge_reply("/v1/defi?n=abc", "jeton").is_none());
+        assert!(challenge_reply("/v1/defi", "jeton").is_none());
+        assert!(challenge_reply(&format!("/v1/status?n={nonce}"), "jeton").is_none());
     }
 }

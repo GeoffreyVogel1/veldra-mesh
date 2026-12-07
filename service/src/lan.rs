@@ -23,6 +23,10 @@ pub const LAN_PORT: u16 = 47_815;
 const PREFIX: &str = "veldra-lan:v1:";
 const SHOUT_EVERY: Duration = Duration::from_secs(30);
 const FORGET_AFTER: Duration = Duration::from_secs(150);
+/// Veldra retenus au plus sur le réseau local. Une maison en a quelques-uns ;
+/// sans limite, un appareil du réseau pourrait remplir la liste des pairs de
+/// fausses annonces et couper ce PC des vrais pairs.
+const MAX_LAN_PEERS: usize = 8;
 
 fn heard_ips() -> &'static Mutex<HashSet<Ipv4Addr>> {
     static IPS: OnceLock<Mutex<HashSet<Ipv4Addr>>> = OnceLock::new();
@@ -70,7 +74,7 @@ fn run(socket: &UdpSocket, found: &PeerList, me: &str, fiche_port: u16) {
         }
         if let Ok((n, std::net::SocketAddr::V4(from))) = socket.recv_from(&mut buf) {
             if let Some(peer) = parse(&buf[..n], *from.ip(), me) {
-                heard.insert(peer, Instant::now());
+                hear(&mut heard, peer, Instant::now());
             }
         }
         heard.retain(|_, at| at.elapsed() < FORGET_AFTER);
@@ -89,6 +93,16 @@ fn parse(packet: &[u8], from: Ipv4Addr, me: &str) -> Option<SocketAddrV4> {
     let port: u16 = port.parse().ok()?;
     let local = from.is_private() && !from.is_loopback();
     (id != me && local && port >= 1024).then(|| SocketAddrV4::new(from, port))
+}
+
+/// Retient un pair entendu. Une adresse ne compte qu'une fois (son dernier
+/// port annoncé), et la liste est bornée : un nouveau venu n'entre que s'il
+/// reste de la place, ceux déjà connus se rafraîchissent toujours.
+fn hear(heard: &mut HashMap<SocketAddrV4, Instant>, peer: SocketAddrV4, at: Instant) {
+    heard.retain(|p, _| p.ip() != peer.ip() || *p == peer);
+    if heard.contains_key(&peer) || heard.len() < MAX_LAN_PEERS {
+        heard.insert(peer, at);
+    }
 }
 
 /// Range les pairs locaux dans la liste commune, à côté de ceux du DHT
@@ -132,6 +146,32 @@ mod tests {
         );
         assert_eq!(parse(b"veldra-lan:v1:abc:80", ip, "moi"), None);
         assert_eq!(parse(b"autre chose", ip, "moi"), None);
+    }
+
+    #[test]
+    fn un_appareil_du_reseau_ne_remplit_pas_la_liste() {
+        let mut heard = HashMap::new();
+        let now = Instant::now();
+        let ip = Ipv4Addr::new(192, 168, 1, 66);
+        // Mille ports annoncés par la même machine : une seule place.
+        for port in 1024..2024 {
+            hear(&mut heard, SocketAddrV4::new(ip, port), now);
+        }
+        assert_eq!(heard.len(), 1);
+        assert!(heard.contains_key(&SocketAddrV4::new(ip, 2023)));
+        // Des adresses (usurpées) en nombre : bornées.
+        for last in 1..=200u8 {
+            hear(
+                &mut heard,
+                SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, last), 47812),
+                now,
+            );
+        }
+        assert_eq!(heard.len(), MAX_LAN_PEERS);
+        // Un pair déjà connu se rafraîchit même liste pleine.
+        let later = now + Duration::from_secs(60);
+        hear(&mut heard, SocketAddrV4::new(ip, 2023), later);
+        assert_eq!(heard[&SocketAddrV4::new(ip, 2023)], later);
     }
 
     #[test]

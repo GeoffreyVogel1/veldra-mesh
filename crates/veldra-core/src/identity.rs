@@ -55,7 +55,6 @@ impl Identity {
 
 /// Vérifie une signature Ed25519 donnée en hexadécimal (clé et signature).
 pub fn verify_hex(public_key_hex: &str, message: &[u8], signature_hex: &str) -> bool {
-    use ed25519_dalek::Verifier;
     let key: Option<[u8; 32]> = hex::decode(public_key_hex)
         .ok()
         .and_then(|v| v.try_into().ok());
@@ -64,7 +63,12 @@ pub fn verify_hex(public_key_hex: &str, message: &[u8], signature_hex: &str) -> 
         .and_then(|v| v.try_into().ok());
     match (key, sig) {
         (Some(key), Some(sig)) => VerifyingKey::from_bytes(&key)
-            .is_ok_and(|k| k.verify(message, &Signature::from_bytes(&sig)).is_ok()),
+            // `verify_strict` : refuse les clés de petit ordre et les
+            // signatures malléables, qu'accepte `verify`.
+            .is_ok_and(|k| {
+                k.verify_strict(message, &Signature::from_bytes(&sig))
+                    .is_ok()
+            }),
         _ => false,
     }
 }
@@ -85,8 +89,10 @@ pub fn load_or_create(path: &std::path::Path) -> std::io::Result<Identity> {
     Ok(id)
 }
 
+/// 8 caractères (32 bits) : avec 4, fabriquer un sosie « alice·4F2A » ne
+/// demandait que quelques dizaines de milliers d'essais (moins d'une seconde).
 pub fn fingerprint_of(public_key: &[u8; 32]) -> String {
-    hex::encode_upper(&public_key[..2])
+    hex::encode_upper(&public_key[..4])
 }
 
 #[cfg(test)]
@@ -112,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn empreinte_de_quatre_caracteres() {
-        assert_eq!(Identity::generate().fingerprint().len(), 4);
+    fn empreinte_de_huit_caracteres() {
+        assert_eq!(Identity::generate().fingerprint().len(), 8);
     }
 }

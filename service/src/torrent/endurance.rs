@@ -120,6 +120,16 @@ fn reprend_apres_un_arret_brutal_et_une_liste_abimee() {
             wait(|| progress(&leech, &hash).0 >= 6 * MB as u64, 60),
             "rien reçu"
         );
+        // Octets comptés reçus ne veut pas dire déjà écrits : on attend
+        // qu'ils soient sur le disque avant de tout couper.
+        let on_disk = out.join("video.mkv");
+        assert!(
+            wait(
+                || std::fs::metadata(&on_disk).is_ok_and(|m| m.len() > 1000),
+                60
+            ),
+            "rien sur le disque"
+        );
         rt.shutdown_background(); // pas d'arrêt propre
     }
 

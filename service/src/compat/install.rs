@@ -98,7 +98,7 @@ pub fn start(rt: &tokio::runtime::Handle) {
 }
 
 async fn install() -> anyhow::Result<()> {
-    let client = reqwest::Client::builder()
+    let client = crate::vpn::client()
         .user_agent(concat!("VeldraMesh/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let sums = client

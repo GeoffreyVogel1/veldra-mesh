@@ -30,6 +30,43 @@ pub const IDLE: Duration = Duration::from_secs(120);
 const FIRST_BYTES: Duration = Duration::from_secs(15);
 /// Connexions ouvertes en même temps par la porte, au plus.
 const MAX_OPEN: usize = 2048;
+/// Connexions au serveur HTTP de fiches ouvertes en même temps par une même
+/// adresse. Le serveur n'a que quelques fils : sans limite, une seule
+/// machine qui ouvre des connexions sans jamais lire les bloquerait tous.
+const MAX_HTTP_PER_IP: usize = 4;
+
+fn per_ip() -> &'static Mutex<HashMap<std::net::IpAddr, usize>> {
+    static MAP: OnceLock<Mutex<HashMap<std::net::IpAddr, usize>>> = OnceLock::new();
+    MAP.get_or_init(Mutex::default)
+}
+
+/// Place réservée pour une adresse ; rendue quand le garde est lâché.
+struct IpSlot(std::net::IpAddr);
+
+impl IpSlot {
+    fn take(ip: std::net::IpAddr) -> Option<Self> {
+        let mut map = per_ip().lock().ok()?;
+        let n = map.entry(ip).or_default();
+        if *n >= MAX_HTTP_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(Self(ip))
+    }
+}
+
+impl Drop for IpSlot {
+    fn drop(&mut self) {
+        if let Ok(mut map) = per_ip().lock() {
+            if let Some(n) = map.get_mut(&self.0) {
+                *n = n.saturating_sub(1);
+                if *n == 0 {
+                    map.remove(&self.0);
+                }
+            }
+        }
+    }
+}
 
 /// D'où vient une connexion passée au serveur HTTP local.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +174,11 @@ async fn route(
             return Ok(());
         }
     }
+    let Some(_slot) = IpSlot::take(from.ip()) else {
+        return Err(std::io::Error::other(
+            "trop de connexions depuis cette adresse",
+        ));
+    };
     let (up, _noted) = connect_internal(internal, Origin::Direct(from)).await?;
     let (a, b) = stream.into_split();
     let (c, d) = up.into_split();
@@ -158,6 +200,19 @@ async fn peek_head(stream: &TcpStream) -> std::io::Result<Vec<u8>> {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn une_adresse_ne_prend_pas_tous_les_fils() {
+    let ip: std::net::IpAddr = "203.0.113.9".parse().unwrap();
+    let slots: Vec<_> = (0..MAX_HTTP_PER_IP)
+        .map(|_| IpSlot::take(ip).unwrap())
+        .collect();
+    assert!(IpSlot::take(ip).is_none());
+    assert!(IpSlot::take("203.0.113.10".parse().unwrap()).is_some());
+    drop(slots);
+    assert!(IpSlot::take(ip).is_some());
 }
 
 /// Chemins servis par le relais Iroh (voir iroh-relay).

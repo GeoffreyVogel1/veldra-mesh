@@ -13,7 +13,9 @@ import { el, errorMessage, icon, toast } from './ui.js';
 const GROUP_SECS = 5 * 60;
 
 /** « alice·40DF » : le pseudo et le début de la clé, pour les distinguer. */
-export const fingerprint = (user) => user.slice(0, 4).toUpperCase();
+// 8 caractères, comme `identity::fingerprint_of` : un sosie coûte des
+// milliards d'essais, pas quelques dizaines de milliers.
+export const fingerprint = (user) => user.slice(0, 8).toUpperCase();
 
 export function avatarLetter(pseudo) {
     return (pseudo || '?').charAt(0).toUpperCase();

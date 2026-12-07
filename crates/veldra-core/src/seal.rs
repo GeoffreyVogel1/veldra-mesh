@@ -65,7 +65,35 @@ impl BoxKey {
         let nonce = XNonce::from_slice(&sealed[32..HEADER]);
         cipher.decrypt(nonce, &sealed[HEADER..]).ok()
     }
+
+    /// Preuve de détention de cette clé, pour le service `peer` : un secret
+    /// que seuls les deux détenteurs des clés privées peuvent calculer
+    /// (X25519 entre les deux clés fixes), lié à `context` (usage, heure).
+    /// Les deux côtés obtiennent la même valeur.
+    pub fn proof_for(&self, peer: &[u8; 32], context: &str) -> Option<[u8; 32]> {
+        let shared = MontgomeryPoint(*peer).mul_clamped(*self.secret);
+        if shared.to_bytes() == [0u8; 32] {
+            return None;
+        }
+        let mine = self.public();
+        let (a, b) = if mine <= *peer {
+            (mine, *peer)
+        } else {
+            (*peer, mine)
+        };
+        let mut salt = [0u8; 64];
+        salt[..32].copy_from_slice(&a);
+        salt[32..].copy_from_slice(&b);
+        let info = [PROOF_INFO, context.as_bytes()].concat();
+        let mut out = [0u8; 32];
+        Hkdf::<Sha256>::new(Some(&salt), shared.as_bytes())
+            .expand(&info, &mut out)
+            .ok()?;
+        Some(out)
+    }
 }
+
+const PROOF_INFO: &[u8] = b"veldra-mesh preuve v1:";
 
 /// Chiffre `plaintext` pour la clé publique X25519 `recipient`.
 pub fn seal(recipient: &[u8; 32], plaintext: &[u8]) -> Option<Vec<u8>> {
@@ -161,5 +189,15 @@ mod tests {
     #[test]
     fn cle_de_petit_ordre_refusee() {
         assert!(seal(&[0u8; 32], b"x").is_none());
+    }
+
+    #[test]
+    fn preuve_calculable_par_les_deux_detenteurs_seulement() {
+        let (a, b, eve) = (BoxKey::generate(), BoxKey::generate(), BoxKey::generate());
+        let proof = a.proof_for(&b.public(), "attente:1").unwrap();
+        assert_eq!(b.proof_for(&a.public(), "attente:1").unwrap(), proof);
+        assert_ne!(eve.proof_for(&b.public(), "attente:1").unwrap(), proof);
+        assert_ne!(a.proof_for(&b.public(), "attente:2").unwrap(), proof);
+        assert!(a.proof_for(&[0u8; 32], "attente:1").is_none());
     }
 }

@@ -144,10 +144,22 @@ impl Engine {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("écoute des pairs impossible ({e:#}), partage limité");
-                rt.block_on(Session::new_with_opts(
+                match rt.block_on(Session::new_with_opts(
                     dir.clone(),
                     options(settings, None, &folders, &torrents_dir),
-                ))?
+                )) {
+                    Ok(s) => s,
+                    // Le moteur ne peut pas se lier à la carte du VPN : rien
+                    // ne sort, plutôt que de passer par la connexion normale.
+                    Err(e) if vpn_device().is_some() => {
+                        eprintln!("VPN : moteur torrent non lié à la carte ({e:#}), trafic coupé");
+                        rt.block_on(Session::new_with_opts(
+                            dir.clone(),
+                            options_cut(settings, &folders, torrents_dir.clone()),
+                        ))?
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         };
         crate::startup::step("moteur torrent : téléchargements récupérés");
@@ -399,22 +411,53 @@ fn options(
     torrents_dir: &Path,
 ) -> SessionOptions {
     let torrents_dir = torrents_dir.to_path_buf();
-    // VPN coupé : ni DHT, ni trackers, ni écoute, et les connexions aux pairs
-    // passent par un relais qui n'existe pas. Rien ne sort de ce PC.
     if crate::vpn::is_cut() {
-        return SessionOptions {
-            dht: None,
-            disable_trackers: true,
-            disable_local_service_discovery: true,
-            listen: None,
-            connect: Some(librqbit::ConnectionOptions {
-                proxy_url: Some(format!("socks5://{}:9", crate::vpn::BLOCKED)),
-                ..Default::default()
-            }),
-            ..options_normal(settings, None, folders, torrents_dir)
-        };
+        return options_cut(settings, folders, torrents_dir);
     }
-    options_normal(settings, listen, folders, torrents_dir)
+    SessionOptions {
+        // VPN actif : DHT, trackers, connexions aux pairs et téléchargement
+        // des .torrent sont liés à sa carte. Si elle tombe, rien ne sort par
+        // la connexion normale, même avant que la surveillance le voie.
+        bind_device_name: vpn_device(),
+        ..options_normal(settings, listen, folders, torrents_dir)
+    }
+}
+
+/// VPN coupé : ni DHT, ni trackers, ni écoute, et les connexions aux pairs
+/// passent par un relais qui n'existe pas. Rien ne sort de ce PC.
+fn options_cut(
+    settings: &Settings,
+    folders: &readonly::ShareFolders,
+    torrents_dir: std::path::PathBuf,
+) -> SessionOptions {
+    SessionOptions {
+        dht: None,
+        disable_trackers: true,
+        disable_local_service_discovery: true,
+        listen: None,
+        connect: Some(librqbit::ConnectionOptions {
+            proxy_url: Some(format!("socks5://{}:9", crate::vpn::BLOCKED)),
+            ..Default::default()
+        }),
+        ..options_normal(settings, None, folders, torrents_dir)
+    }
+}
+
+/// Carte à laquelle lier le moteur torrent (DHT, trackers, pairs, LSD).
+/// Linux : SO_BINDTODEVICE ; macOS : IP_BOUND_IF ; Windows : IP_UNICAST_IF
+/// (copie corrigée de librqbit-dualstack-sockets dans vendor/).
+fn vpn_device() -> Option<String> {
+    let device = crate::vpn::device();
+    // Sous Windows, le client web de librqbit (trackers HTTP) ne se lie pas
+    // à une carte : on lui impose celui du VPN, qui part de son adresse
+    // (Windows n'envoie un paquet que par la carte de son adresse source).
+    #[cfg(windows)]
+    librqbit_tracker_comms::set_http_client(
+        device
+            .as_ref()
+            .and_then(|_| crate::vpn::client().build().ok()),
+    );
+    device
 }
 
 fn options_normal(

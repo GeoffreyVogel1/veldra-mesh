@@ -73,11 +73,16 @@ pub fn handle(m: &Messaging, request: &mut Request) -> Option<Reply> {
                     }
                 })
         }
-        (Method::Get, "/v1/attente") => param(query, "noeud")
-            .filter(|n| is_hex_key(n))
-            .and_then(|node| m.pending_for(&node))
-            .map(|sealed| json!(Envelope { sealed }))
-            .ok_or(()),
+        (Method::Get, "/v1/attente") => match param(query, "noeud").filter(|n| is_hex_key(n)) {
+            Some(node) => match pickup_proof(m, &node, query) {
+                Proof::Invalid => Err(()),
+                proof => m
+                    .pending_for(&node, proof == Proof::Valid)
+                    .map(|sealed| json!(Envelope { sealed }))
+                    .ok_or(()),
+            },
+            None => Err(()),
+        },
         (Method::Get, "/v1/salon") => match (param(query, "noeud"), param(query, "salon")) {
             (Some(node), Some(room)) if is_hex_key(&node) && is_room(&room) => {
                 let recent = m
@@ -133,6 +138,46 @@ fn announce(m: &Messaging, request: &mut Request) -> Result<serde_json::Value, (
     }
     m.merge(SocketAddrV4::new(ip, p.port), p);
     Ok(json!({}))
+}
+
+/// Écart toléré entre l'heure d'une preuve de relève et la nôtre.
+const PROOF_WINDOW: u64 = 10 * 60;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Proof {
+    /// Ancienne version, qui ne prouve rien : on lui donne son courrier
+    /// sans l'écourter (il reste jusqu'à son expiration, et le destinataire
+    /// ignore les doublons).
+    Missing,
+    Valid,
+    Invalid,
+}
+
+/// Le service qui relève le courrier de `node` prouve qu'il en détient la
+/// clé privée (voir `BoxKey::proof_for`) : sinon n'importe qui pourrait
+/// faire expirer en une heure le courrier qui attend un autre service.
+fn pickup_proof(m: &Messaging, node: &str, query: &str) -> Proof {
+    let (Some(at), Some(given)) = (param(query, "t"), param(query, "preuve")) else {
+        return Proof::Missing;
+    };
+    let fresh = at
+        .parse::<u64>()
+        .is_ok_and(|at| at.abs_diff(now()) <= PROOF_WINDOW);
+    let expected = fresh
+        .then(|| veldra_core::seal::decode_public(node))
+        .flatten()
+        .and_then(|key| m.node.proof_for(&key, &pickup_context(node, &at)))
+        .map(hex::encode);
+    match expected {
+        Some(expected) if veldra_core::local_api::constant_time_eq(&expected, &given) => {
+            Proof::Valid
+        }
+        _ => Proof::Invalid,
+    }
+}
+
+pub(super) fn pickup_context(node: &str, at: &str) -> String {
+    format!("attente:{node}:{at}")
 }
 
 fn body<T: serde::de::DeserializeOwned>(request: &mut Request) -> Result<T, ()> {
@@ -193,7 +238,9 @@ impl Messaging {
     }
 
     /// Courrier en attente pour un service, scellé pour lui.
-    fn pending_for(&self, node: &str) -> Option<String> {
+    /// `confirmed` : le service a prouvé qui il est, la relève peut écourter
+    /// le courrier.
+    fn pending_for(&self, node: &str, confirmed: bool) -> Option<String> {
         let now = now();
         let pending = self.store.lock().ok()?.all_pending(now).ok()?;
         // Une réponse reste sous 6 Mo (scellée puis en hexadécimal, 12 Mo) :
@@ -218,6 +265,9 @@ impl Messaging {
             .filter_map(|p| serde_json::from_str(&p.letter).ok())
             .collect();
         let sealed = self.seal_for(node, &letters)?;
+        if !confirmed {
+            return Some(sealed);
+        }
         if let Ok(store) = self.store.lock() {
             for p in &mine {
                 let _ = store.picked_up(p.id, now);

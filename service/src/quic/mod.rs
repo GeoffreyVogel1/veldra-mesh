@@ -123,7 +123,12 @@ pub fn provenance(remote: Option<&SocketAddr>) -> String {
     match front::origin(remote) {
         Some(Origin::Iroh(id)) => format!("iroh:{}", hex::encode(id)),
         Some(Origin::Direct(SocketAddr::V4(a))) => crate::messaging::quota::source_of(*a.ip()),
-        Some(Origin::Direct(SocketAddr::V6(a))) => a.ip().to_string(),
+        // Un abonné reçoit tout un /64 : le compter par adresse laisserait
+        // passer autant de quotas qu'il en choisit.
+        Some(Origin::Direct(SocketAddr::V6(a))) => {
+            let s = a.ip().segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
         // Tests : appel direct du serveur, sans porte d'entrée.
         None => match remote {
             Some(SocketAddr::V4(a)) if !a.ip().is_loopback() => {

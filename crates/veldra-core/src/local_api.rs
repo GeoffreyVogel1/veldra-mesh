@@ -3,19 +3,28 @@
 //! Le service écoute uniquement sur 127.0.0.1 et exige un jeton aléatoire,
 //! rangé dans un fichier lisible par le seul utilisateur. Un autre compte du
 //! PC, ou une page web, ne peut donc pas interroger le service.
+//!
+//! Avant d'envoyer le jeton, le client vérifie que c'est bien le service qui
+//! écoute (voir `CHALLENGE_PATH`) : un autre programme qui aurait pris le
+//! port pendant que le service était arrêté ne reçoit donc jamais le jeton.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::time::Duration;
 
+use hkdf::Hkdf;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 
 use crate::{fsutil, paths};
 
 /// Port fixe : il garantit aussi qu'un seul service tourne à la fois.
 pub const PORT: u16 = 47_811;
 pub const STATUS_PATH: &str = "/v1/status";
+/// Défi que le service relève sans jeton : `?n=<32 hexadécimaux>`, réponse
+/// `{"preuve": …}` (voir `challenge_answer`).
+pub const CHALLENGE_PATH: &str = "/v1/defi";
 /// Réponse de l'API pendant le démarrage du service (avant qu'il soit prêt).
 pub const STARTING: &str = "Le service démarre…";
 
@@ -68,6 +77,26 @@ pub struct NetStatus {
     /// Ce PC sert de relais Iroh aux autres.
     #[serde(default)]
     pub iroh_relay: bool,
+}
+
+/// Réponse au défi `nonce` : seul qui connaît le jeton peut la calculer, et
+/// elle ne révèle rien du jeton.
+pub fn challenge_answer(token: &str, nonce: &str) -> String {
+    let mut out = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(b"veldra-mesh api locale v1"), token.as_bytes())
+        .expand(format!("defi:{nonce}").as_bytes(), &mut out)
+        .expect("32 octets sont dans les limites de HKDF");
+    hex::encode(out)
+}
+
+/// Défi valide : 32 caractères hexadécimaux.
+pub fn is_nonce(nonce: &str) -> bool {
+    nonce.len() == 32 && nonce.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ChallengeReply {
+    pub preuve: String,
 }
 
 /// Lit le jeton, ou le crée au premier lancement du service.
@@ -138,7 +167,14 @@ pub fn request_with_timeout(
     timeout: Duration,
 ) -> Result<(String, Vec<u8>), ClientError> {
     let token = read_token().map_err(|_| ClientError::Unreachable)?;
-    let (head, payload) = send(method, path, &token, body.unwrap_or_default(), timeout)?;
+    check_server(&token)?;
+    let (head, payload) = send(
+        method,
+        path,
+        Some(&token),
+        body.unwrap_or_default(),
+        timeout,
+    )?;
     Ok((header(&head, "content-type"), payload))
 }
 
@@ -149,7 +185,8 @@ pub fn request_range(
     timeout: Duration,
 ) -> Result<(String, String, Vec<u8>), ClientError> {
     let token = read_token().map_err(|_| ClientError::Unreachable)?;
-    let (head, payload) = send("GET", path, &token, &[], timeout)?;
+    check_server(&token)?;
+    let (head, payload) = send("GET", path, Some(&token), &[], timeout)?;
     Ok((
         header(&head, "content-type"),
         header(&head, "content-range"),
@@ -166,12 +203,45 @@ fn header(head: &str, name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Délai de réponse au défi : le service y répond sans attendre ses autres
+/// demandes.
+const CHALLENGE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Vérifie que le programme qui écoute sur le port connaît le jeton, sans
+/// le lui donner. Sinon le jeton n'est pas envoyé.
+fn check_server(token: &str) -> Result<(), ClientError> {
+    let mut nonce = [0u8; 16];
+    OsRng.fill_bytes(&mut nonce);
+    let nonce = hex::encode(nonce);
+    let path = format!("{CHALLENGE_PATH}?n={nonce}");
+    let (_, payload) = send("GET", &path, None, &[], CHALLENGE_TIMEOUT).map_err(|e| match e {
+        ClientError::Unreachable => ClientError::Unreachable,
+        ClientError::Busy => ClientError::Busy,
+        _ => ClientError::Protocol,
+    })?;
+    let reply: ChallengeReply =
+        serde_json::from_slice(&payload).map_err(|_| ClientError::Protocol)?;
+    if constant_time_eq(&reply.preuve, &challenge_answer(token, &nonce)) {
+        Ok(())
+    } else {
+        Err(ClientError::Protocol)
+    }
+}
+
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
 /// Requête HTTP/1.0 minimale : le service est local, inutile d'embarquer un
-/// client HTTP complet.
+/// client HTTP complet. Sans `token`, la requête part sans jeton (défi).
 fn send(
     method: &str,
     path: &str,
-    token: &str,
+    token: Option<&str>,
     body: &[u8],
     timeout: Duration,
 ) -> Result<(String, Vec<u8>), ClientError> {
@@ -179,8 +249,11 @@ fn send(
     let mut stream = TcpStream::connect_timeout(&address().into(), Duration::from_millis(800))
         .map_err(|_| ClientError::Unreachable)?;
     stream.set_read_timeout(Some(timeout)).ok();
+    let auth = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
     let head = format!(
-        "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\
+        "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n{auth}\
          Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
@@ -221,4 +294,22 @@ fn send(
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ApiError {
     pub error: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_reponse_au_defi_depend_du_jeton_et_du_defi() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let answer = challenge_answer("jeton", nonce);
+        assert_eq!(answer, challenge_answer("jeton", nonce));
+        assert_ne!(answer, challenge_answer("autre", nonce));
+        assert_ne!(answer, challenge_answer("jeton", &"f".repeat(32)));
+        assert!(!answer.contains("jeton"));
+        assert!(is_nonce(nonce));
+        assert!(!is_nonce("xyz"));
+        assert!(!is_nonce(&"g".repeat(32)));
+    }
 }

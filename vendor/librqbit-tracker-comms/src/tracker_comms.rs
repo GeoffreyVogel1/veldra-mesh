@@ -137,6 +137,25 @@ async fn udp_tracker_to_socket_addrs(
     Ok(res)
 }
 
+/// Veldra Mesh : client web imposé aux trackers HTTP. Sous Windows, librqbit
+/// ne sait pas lier son client web à la carte du VPN ; le service en donne
+/// un qui part de l'adresse du VPN. `None` : celui de librqbit.
+static HTTP_CLIENT: std::sync::RwLock<Option<reqwest::Client>> = std::sync::RwLock::new(None);
+
+pub fn set_http_client(client: Option<reqwest::Client>) {
+    if let Ok(mut c) = HTTP_CLIENT.write() {
+        *c = client;
+    }
+}
+
+fn http_client_or(default: reqwest::Client) -> reqwest::Client {
+    HTTP_CLIENT
+        .read()
+        .ok()
+        .and_then(|c| c.clone())
+        .unwrap_or(default)
+}
+
 impl TrackerComms {
     // TODO: fix too many args
     #[allow(clippy::too_many_arguments)]
@@ -170,6 +189,7 @@ impl TrackerComms {
 
         let (tx, mut rx) = tokio::sync::mpsc::channel::<SocketAddr>(16);
 
+        let reqwest_client = http_client_or(reqwest_client);
         let s = async_stream::stream! {
             use futures::StreamExt;
             let comms = Arc::new(Self {

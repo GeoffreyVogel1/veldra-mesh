@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use librqbit::api::TorrentIdOrHash;
-use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet};
+use librqbit::{AddTorrentOptions, AddTorrentResponse, Magnet};
 use serde::Serialize;
 
 use super::{parse_hash, Engine};
@@ -107,11 +107,11 @@ impl Engine {
 
         let session = self.session.clone();
         let exports = self.exports.clone();
-        let add = match super::magnet::torrent_url(magnet) {
-            Some(url) => AddTorrent::from_url(url),
-            None => AddTorrent::from_url(magnet.to_owned()),
-        };
+        let magnet = magnet.to_owned();
         self.rt.spawn(async move {
+            // `xs` vient d'une fiche : adresse publique et même empreinte
+            // exigées, sinon le lien magnet seul.
+            let add = super::magnet::source_or_magnet(&magnet, &hash).await;
             let opts = AddTorrentOptions {
                 // Métadonnées seulement : rien n'est téléchargé ni ajouté.
                 list_only: true,

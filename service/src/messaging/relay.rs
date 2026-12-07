@@ -182,6 +182,7 @@ async fn exchange(
     let Ok(theirs) = get::<Presences>(client, &format!("http://{peer}/v1/presence")).await else {
         return false;
     };
+    let their_node = theirs.node.clone();
     m.merge(peer, theirs);
     let _ = client
         .post(format!("http://{peer}/v1/presence"))
@@ -190,8 +191,18 @@ async fn exchange(
         .await;
 
     let me = m.node_hex.clone();
-    if let Ok(env) = get::<Envelope>(client, &format!("http://{peer}/v1/attente?noeud={me}")).await
-    {
+    // Preuve que ce service détient bien la clé de `me` : sans elle, l'autre
+    // service nous donne le courrier mais le garde jusqu'à son expiration.
+    let at = now().to_string();
+    let proof = veldra_core::seal::decode_public(&their_node)
+        .and_then(|key| {
+            m.node
+                .proof_for(&key, &super::public::pickup_context(&me, &at))
+        })
+        .map(|p| format!("&t={at}&preuve={}", hex::encode(p)))
+        .unwrap_or_default();
+    let pickup = format!("http://{peer}/v1/attente?noeud={me}{proof}");
+    if let Ok(env) = get::<Envelope>(client, &pickup).await {
         for letter in m.open_from::<Vec<Letter>>(&env.sealed).unwrap_or_default() {
             m.receive_from(letter, Some(&crate::quic::provenance_of_peer(peer)));
         }
@@ -448,6 +459,53 @@ mod tests {
         assert!(rt.block_on(push(&a, &client, addr_b, b.node_hex(), &sneaky)));
         assert_eq!(b.fiche_messages(&room).len(), 2);
         assert!(b.post_chat(say(&bob, "bob", "x")).is_err());
+    }
+
+    #[test]
+    fn la_releve_par_un_autre_service_n_ecourte_pas_le_courrier() {
+        let (a, addr_a) = service();
+        let (b, addr_b) = service();
+        let (alice, bob) = (Identity::generate(), Identity::generate());
+        sign_in(&a, &alice, "alice");
+        sign_in(&b, &bob, "bob");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let client = reqwest::Client::new();
+        let mine = serde_json::to_value(a.presences(addr_a.port())).unwrap();
+        assert!(rt.block_on(exchange(&a, &client, addr_b, &mine, &[], &[])));
+
+        // Bob écrit à Alice : B garde la lettre jusqu'à ce qu'A la relève.
+        let dm =
+            DirectMessage::new(&bob, "bob", &alice.public_key_hex(), "x", None, now()).unwrap();
+        let sealed = dm.seal().unwrap();
+        b.post_direct(
+            &bob.public_key_hex(),
+            &alice.public_key_hex(),
+            &sealed.for_recipient,
+            &sealed.for_sender,
+        )
+        .unwrap();
+        b.stamp_pending();
+        let later = now() + 2 * 3600;
+        let pending = || b.store.lock().unwrap().all_pending(later).unwrap().len();
+        assert_eq!(pending(), 1);
+        let node = a.node_hex().to_owned();
+        let url = |q: &str| format!("http://{addr_b}/v1/attente?noeud={node}{q}");
+
+        // Sans preuve (ancienne version, ou un tiers) : servi, pas écourté.
+        let r = rt.block_on(client.get(url("")).send()).unwrap();
+        assert!(r.status().is_success());
+        assert_eq!(pending(), 1);
+        // Preuve fausse : refusée.
+        let fake = format!("&t={}&preuve={}", now(), "00".repeat(32));
+        let r = rt.block_on(client.get(url(&fake)).send()).unwrap();
+        assert_eq!(r.status(), 400);
+        assert_eq!(pending(), 1);
+        // Le vrai service prouve qui il est : la relève écourte le courrier.
+        assert!(rt.block_on(exchange(&a, &client, addr_b, &mine, &[], &[])));
+        assert_eq!(pending(), 0);
     }
 
     #[test]

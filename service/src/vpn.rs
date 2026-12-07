@@ -2,7 +2,9 @@
 //! réseau du VPN choisie, sinon rien ne passe.
 //!
 //! - VPN présent : les appels web et le nœud DHT partent de l'adresse du
-//!   VPN, et les torrents écoutent sur elle.
+//!   VPN. Le moteur torrent est lié à sa carte (DHT, trackers, pairs) : si
+//!   elle tombe, rien ne sort par la connexion normale, même avant que la
+//!   surveillance le voie (Linux, macOS et Windows).
 //! - VPN choisi mais absent : coupure. Les appels web partent d'une adresse
 //!   qui n'existe pas (ils échouent), le DHT reste sur ce PC et les torrents
 //!   ne joignent plus personne.
@@ -141,6 +143,18 @@ pub fn is_cut() -> bool {
     matches!(state(), State::Cut { .. })
 }
 
+/// Nom de la carte du VPN quand il est actif.
+pub fn device() -> Option<String> {
+    device_of(state())
+}
+
+fn device_of(state: &State) -> Option<String> {
+    match state {
+        State::On { name, .. } => Some(name.clone()),
+        State::Off | State::Cut { .. } => None,
+    }
+}
+
 /// Client web qui respecte le VPN : à utiliser pour tout appel sortant.
 pub fn client() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
@@ -229,6 +243,17 @@ fn looks_like_vpn(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carte_du_moteur_seulement_quand_le_vpn_est_actif() {
+        let on = State::On {
+            name: "wg0".into(),
+            ip: Ipv4Addr::new(10, 2, 0, 2),
+        };
+        assert_eq!(device_of(&on).as_deref(), Some("wg0"));
+        assert_eq!(device_of(&State::Off), None);
+        assert_eq!(device_of(&State::Cut { name: "wg0".into() }), None);
+    }
 
     #[test]
     fn reconnait_les_cartes_de_vpn() {

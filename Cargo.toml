@@ -17,3 +17,6 @@ thiserror = "2"
 # retombe sur IPv4 quand IPv6 est désactivé (voir vendor/README.md).
 [patch.crates-io]
 librqbit-tracker-comms = { path = "vendor/librqbit-tracker-comms" }
+# Sous Windows, librqbit ne savait pas lier ses sockets à la carte du VPN
+# (voir vendor/README.md).
+librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }

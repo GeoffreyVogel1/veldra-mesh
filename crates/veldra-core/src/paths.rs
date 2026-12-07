@@ -38,8 +38,11 @@ pub fn data_dir() -> PathBuf {
     if let Some(dir) = portable_dir() {
         return dir;
     }
+    // Jamais le dossier temporaire commun : un autre compte du PC pourrait
+    // y créer le dossier d'avance et y glisser un jeton connu.
     dirs::data_dir()
-        .unwrap_or_else(std::env::temp_dir)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".local").join("share")))
+        .unwrap_or_else(|| PathBuf::from("."))
         .join(APP_ID)
 }
 

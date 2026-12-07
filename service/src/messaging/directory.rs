@@ -73,8 +73,15 @@ impl Directory {
     ) {
         for (presence, online) in users {
             if let Some(e) = self.entries.get(&presence.user) {
-                let newer = presence.expires >= e.presence.expires;
-                if e.route == Route::Local || !newer {
+                // La route n'est pas signée : c'est l'adresse de qui a donné
+                // la présence. Une présence déjà connue ne change donc de
+                // route que si elle est plus récente ; sinon n'importe qui
+                // pourrait la republier telle quelle depuis son adresse et
+                // recevoir le courrier de cet utilisateur.
+                let newer = presence.expires > e.presence.expires;
+                let refresh =
+                    presence.expires == e.presence.expires && e.route == Route::Direct(route);
+                if e.route == Route::Local || !(newer || refresh) {
                     continue;
                 }
             }
@@ -244,6 +251,28 @@ mod tests {
             d.node_of(&alice.public_key_hex()).unwrap().0,
             "aa".repeat(32)
         );
+    }
+
+    #[test]
+    fn une_presence_republiee_d_ailleurs_ne_detourne_pas_la_route() {
+        let bob = Identity::generate();
+        let node = "bb".repeat(32);
+        let mut d = Directory::default();
+        let real: SocketAddrV4 = "1.2.3.4:47812".parse().unwrap();
+        let thief: SocketAddrV4 = "5.6.7.8:47812".parse().unwrap();
+        let p = presence(&bob, "bob", "fr", &node);
+        d.merge_remote(real, [(p.clone(), true)], NOW);
+        // La même présence, republiée telle quelle par un autre : refusée.
+        d.merge_remote(thief, [(p.clone(), true)], NOW);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(real)));
+        // Le vrai service la redonne : signe de vie accepté.
+        d.merge_remote(real, [(p, true)], NOW + 60);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(real)));
+        // Une présence plus récente peut changer d'adresse (nouvelle box).
+        let moved: SocketAddrV4 = "9.9.9.9:47812".parse().unwrap();
+        let newer = Presence::new(&bob, "bob", "fr", &node, NOW + 120);
+        d.merge_remote(moved, [(newer, true)], NOW + 120);
+        assert_eq!(d.route_of_node(&node), Some(Route::Direct(moved)));
     }
 
     #[test]
