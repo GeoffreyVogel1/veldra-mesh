@@ -9,13 +9,14 @@ import { bindFilterPopover, bindViewModes, buildFilterPanel, readFilters } from 
 import { CATEGORIES, card, lazyImages, originLabel, poster, spread } from './catalogue-cards.js';
 import { ficheChat } from './fiche-chat.js';
 import { ficheExtras } from './fiche-extras.js';
+import { ficheReviews } from './fiche-reviews.js';
 import { renderShowcase } from './catalogue-showcase.js';
 import { seedboxButton } from './seedbox.js';
 import { locale, t } from './i18n.js';
 import { bindDialog, debounce, el, errorMessage, formatBytes, formatDate, icon, toast } from './ui.js';
 import { executablesCheck } from './fiche-executables.js';
 import { healthWithRecheck } from './fiche-recheck.js';
-import { genreTags, healthPill, nfoBlock, publisherBlock, reviewsBlock, variantTags } from './fiche-parts.js';
+import { genreTags, healthPill, nfoBlock, publisherBlock, variantTags } from './fiche-parts.js';
 
 export { CATEGORIES, episodeBadge, poster } from './catalogue-cards.js';
 const PAGE = 50;
@@ -489,7 +490,7 @@ function ficheView(f) {
     const right = el('div', { class: 'fb-col fb-col--right' },
         box(null, healthWithRecheck(f)),
         box(t('fiche.publisher'), publisherBlock(f, maskButton(f))),
-        box(t('fiche.reviews'), reviewsBlock(f)));
+        box(t('fiche.reviews'), ficheReviews(f, { titled: false })));
 
     return el('div', { class: 'fiche fiche-b' }, head, el('div', { class: 'fb-cols' }, left, center, right));
 }
