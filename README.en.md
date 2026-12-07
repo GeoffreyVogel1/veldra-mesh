@@ -123,7 +123,11 @@ Each piece of work is an issue labelled [`feuille de route`](https://github.com/
 
 **Current priority: robustness.** New features are on hold while security and reliability are strengthened. In progress:
 
-- [Chat room per listing](https://github.com/Veldra-opensource/veldra-mesh/issues/16): a small discussion for each listing (quality, version, subtitles), text only, signed and encrypted from Veldra to Veldra, with proof of work, quotas and a "Hide" button (ratings and reviews come separately)
+- [Ratings and reviews per listing](https://github.com/Veldra-opensource/veldra-mesh/issues/16): 1 to 5 stars and a signed review on each listing, passed from Veldra to Veldra with anti-abuse limits (the chat room per listing is already there)
+- [Version 0.3.7](https://github.com/Veldra-opensource/veldra-mesh/issues/125): rescan the whole database, Wiki under Community, "My listings / Others" filter, "Check" sources button, notification badge next to search, and a batch of fixes; released as soon as the last fixes are merged
+- ["Service busy" when opening a listing](https://github.com/Veldra-opensource/veldra-mesh/issues/123): investigating what still blocks on a very large database
+- [Torznab on the relay server](https://github.com/Veldra-opensource/veldra-mesh/issues/106): connect your own Prowlarr or Jackett to the relay, with the details you need in Settings › Server
+- [Finer folder sharing](https://github.com/Veldra-opensource/veldra-mesh/issues/124): scan subfolders, pick by type or item by item, and existing .torrent files matched to their files automatically
 - [Sharer reputation](https://github.com/Veldra-opensource/veldra-mesh/issues/29): collective anti-spam computed locally, with no central server
 - [Integrations through plugins](https://github.com/Veldra-opensource/veldra-mesh/issues/63): documentation and API so anyone can connect Veldra Mesh to other software
 - [Signed Windows installers](https://github.com/Veldra-opensource/veldra-mesh/issues/19): Authenticode signing on GitHub, key kept in an HSM, for fewer SmartScreen warnings; the workflow is ready and waits for the certificate ([docs/SIGNATURE-WINDOWS.md](docs/SIGNATURE-WINDOWS.md), in French)
