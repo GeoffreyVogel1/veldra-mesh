@@ -26,6 +26,7 @@ mod moves;
 mod public;
 mod quotas;
 mod readers;
+mod rescan;
 mod stats;
 mod suggest;
 mod torznab;
@@ -35,6 +36,7 @@ pub use enrich::Todo;
 pub use index_vues::build_in_background as build_indexes_in_background;
 pub use meta::TRIED_PREFIX as META_TRIED_PREFIX;
 pub use readers::{is_interrupted, Readers};
+pub use rescan::Progress as RescanProgress;
 #[cfg(test)]
 pub(crate) use torznab::add_for_tests;
 pub use torznab::TorznabRow;
@@ -319,6 +321,7 @@ impl Catalogue {
         catalogue.init_health()?;
         catalogue.init_moves()?;
         catalogue.init_quotas()?;
+        catalogue.init_rescan()?;
         if version < 3 {
             catalogue.index_all_genres()?;
             catalogue.db.execute_batch("PRAGMA user_version = 3;")?;
