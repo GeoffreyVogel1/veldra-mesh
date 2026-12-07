@@ -130,8 +130,9 @@ Chaque chantier est une issue avec l'étiquette [`feuille de route`](https://git
 
 Déjà fait :
 
-- [Ajouter ses propres trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) (prochaine version) à un torrent en partage ou en téléchargement, à la main : ils restent sur votre PC, le torrent publié et la fiche ne changent pas, et « Vérifier » montre ce que chaque tracker connaît
-- [API Torznab locale](https://github.com/Veldra-opensource/veldra-mesh/issues/61) (prochaine version) : Prowlarr, Sonarr et Radarr cherchent dans votre catalogue comme dans un indexeur, avec une clé propre (Réglages › Torznab), sur ce PC ou, si vous l'ouvrez, depuis votre réseau local
+- [Version 0.3.6](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.6) : le service reste réactif même très chargé (plus de « service occupé » ni de plantage « trop de fichiers ouverts »), vignettes du catalogue chargées à part, et nouvelle version cherchée sur GitHub toutes les 10 minutes (carte « Rechercher une mise à jour »)
+- [Ajouter ses propres trackers](https://github.com/Veldra-opensource/veldra-mesh/issues/62) à un torrent en partage ou en téléchargement, à la main : ils restent sur votre PC, le torrent publié et la fiche ne changent pas, et « Vérifier » montre ce que chaque tracker connaît
+- [API Torznab locale](https://github.com/Veldra-opensource/veldra-mesh/issues/61) : Prowlarr, Sonarr et Radarr cherchent dans votre catalogue comme dans un indexeur, avec une clé propre (Réglages › Torznab), sur ce PC ou, si vous l'ouvrez, depuis votre réseau local
 - [Correctif VPN de la 0.3.5](https://github.com/Veldra-opensource/veldra-mesh/releases/tag/v0.3.5) : le nœud DHT de Veldra, Iroh et les appels web sont eux aussi liés à la carte du VPN (Linux et macOS), même avec un VPN qui ne prend pas toute la connexion
 - [Fiche « tableau de bord » et NFO des partages](https://github.com/Veldra-opensource/veldra-mesh/pull/92) : tout sur une page en trois colonnes (actions, présentation et NFO, santé du torrent et partageur) ; le .nfo d'un partage est publié avec sa fiche
 - Lettres reçues marquées comme lues à l'ouverture, pastille des notifications non lues dans la barre latérale, « Je l'ai › Choisir » qui répond au clic, connexions SSH au serveur relais sans attente de plusieurs minutes
